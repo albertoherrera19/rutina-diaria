@@ -1,7 +1,7 @@
 // Lógica pura (sin DOM ni store): secciones de Hoy (orden/fijadas/plegadas), alimentos, recetas, comidas y sodio.
 
 // ---------- secciones de Hoy ----------
-export const SECTION_IDS = ['sueno', 'melatonina', 'tareas', 'gimnasio', 'manana', 'tarde', 'noche', 'comidas', 'agua'];
+export const SECTION_IDS = ['sueno', 'melatonina', 'tareas', 'gimnasio', 'manana', 'tarde', 'noche', 'suplementos', 'comidas', 'agua'];
 export const MAX_PINNED = 3;
 const uniq = (a) => [...new Set(a)];
 

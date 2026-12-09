@@ -1,6 +1,7 @@
 // Estado, localStorage, fechas locales, cola de sincronización y cálculos de la rutina.
 import { defaultConfig } from './defaults.js';
 import * as F from './food.js';
+import * as SP from './supps.js';
 
 const KEY = 'rutina:v1';
 const QKEY = 'rutina:queue';
@@ -33,7 +34,7 @@ let queue = new Set();
 const listeners = new Set();
 let saveTimer = null;
 
-function blankDay() { return { habits: {}, meals: {}, water: [], sleep: null, melatonin: null, skipped: false, gym: null, updatedAt: 0 }; }
+function blankDay() { return { habits: {}, meals: {}, water: [], sleep: null, melatonin: null, skipped: false, gym: null, supps: {}, caffeine: [], updatedAt: 0 }; }
 
 function normalize(s) {
   const def = defaultConfig();
@@ -49,6 +50,8 @@ function normalize(s) {
   out.config.goals = F.migrateGoals(s && s.config ? s.config : {});
   delete out.config.kcalGoal;
   out.config.hoyLayout = F.normalizeLayout(out.config.hoyLayout);
+  out.config.supplements = SP.normalizeSupplements(out.config.supplements);
+  out.config.caffeine = SP.normalizeCaffeine(out.config.caffeine);
   // gimnasio: mezcla con los valores por defecto sin pisar lo del usuario
   const dg = def.gym, ug = (out.config.gym && typeof out.config.gym === 'object') ? out.config.gym : {}, ur = ug.rotations || {};
   out.config.gym = {
@@ -238,6 +241,7 @@ export function dayProgress(k) {
     total++; if (habitIsDone(h, k)) done++;
   }
   for (const m of cfg.meals) { if (m.optional) continue; total++; if (mealState(k, m.id).eaten) done++; }
+  const sp = SP.suppProgress(cfg, getDay(k)); total += sp.total; done += sp.done;
   total++; done += Math.min(1, waterTotal(k) / (cfg.waterGoalMl || 3000));
   return { pct: total ? Math.round((done / total) * 100) : 0, done, total };
 }

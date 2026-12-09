@@ -1,4 +1,5 @@
 ﻿// Hábitos y comidas iniciales. No hay datos personales: solo la plantilla de partida.
+import { defaultSupplements, defaultCaffeine } from './supps.js';
 import { defaultFoods, defaultRecipes, defaultMeals, defaultGoals, normalizeLayout } from './food.js';
 
 const daily = { type: 'daily' };
@@ -113,6 +114,8 @@ export function defaultConfig() {
     meals: defaultMeals(),
     goals: defaultGoals(),
     hoyLayout: normalizeLayout(null),
+    supplements: defaultSupplements(),
+    caffeine: defaultCaffeine(),
     waterGoalMl: 3000,
     waterMaxPerHourMl: 500,
     waterSchedule: { start: '08:00', end: '22:00', intervalMin: 150, doseMl: 500 },

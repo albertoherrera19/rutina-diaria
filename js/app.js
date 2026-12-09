@@ -4,6 +4,7 @@ import * as sync from './sync.js';
 import * as G from './gym.js';
 import * as L from './lists.js';
 import * as F from './food.js';
+import * as SP from './supps.js';
 
 // ---------- iconos SVG inline ----------
 const P = {
@@ -13,6 +14,8 @@ const P = {
   snow: '<path d="M12 2v20M4.9 7l14.2 10M19.1 7L4.9 17M9 3.5l3 2.5 3-2.5M9 20.5l3-2.5 3 2.5"/>',
   utensils: '<path d="M6 3v8a2 2 0 0 0 2 2v8M10 3v8a2 2 0 0 1-2 2M17 21V3c-2.5 1.5-3.5 5-3.5 8H17"/>',
   bolt: '<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>',
+  pill: '<path d="M10.5 20.5a5 5 0 0 1-7-7l10-10a5 5 0 0 1 7 7zM8.5 8.5l7 7"/>',
+  coffee: '<path d="M4 8h12v6a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5zM16 10h2a2 2 0 0 1 0 4h-2M7 2v2M11 2v2"/>',
   sparkles: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/>',
   lips: '<path d="M3 12c3-4 6-4 9-2 3-2 6-2 9 2-3 5-6 6-9 6s-6-1-9-6zM3 12h18"/>',
   walk: '<circle cx="13" cy="4.5" r="2"/><path d="M9 21l2-6-2.5-2.5L10 8l3.5 1.5L16 12M11 15l3 2 1 4M9.5 12.5L7 14"/>',
@@ -72,7 +75,7 @@ const dShort = new Intl.DateTimeFormat('es-PE', { weekday: 'short', day: 'numeri
 const dMon = new Intl.DateTimeFormat('es-PE', { day: 'numeric', month: 'short' });
 const uid = () => 'x' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
-const ui = { tab: 'hoy', date: S.todayKey(), followToday: true, weekAnchor: S.todayKey(), habSub: 'list', waterAll: false, pop: null, toast: '', gymSheet: null, gymOpt: null, drafts: {}, taskDone: false, shopDone: false, gcal: null, orderSheet: null, ing: {}, rform: null };
+const ui = { tab: 'hoy', date: S.todayKey(), followToday: true, weekAnchor: S.todayKey(), habSub: 'list', waterAll: false, pop: null, toast: '', gymSheet: null, gymOpt: null, drafts: {}, taskDone: false, shopDone: false, gcal: null, orderSheet: null, ing: {}, rform: null, skipOpen: {} };
 
 function toast(msg) {
   const el = document.createElement('div'); el.className = 'toast'; el.textContent = msg; document.body.appendChild(el);
@@ -100,6 +103,7 @@ function commitDraft(dk) {
   const v = ui.drafts[dk]; if (v === undefined) return;
   const [kind, a, b] = dk.split('|');
   if (kind === 'sleep') S.updateDay(a, (d) => { d.sleep = d.sleep || {}; d.sleep[b] = v; });
+  else if (kind === 'caf') { if (!v) { delete ui.drafts[dk]; render(); return; } S.updateDay(a, (d) => { const e = (d.caffeine || [])[Number(b)]; if (e) e.at = v; }); }
   else if (kind === 'cfg') { const path = a.split('.'); S.updateConfig((cfg) => { let o = cfg; for (let i = 0; i < path.length - 1; i++) o = o[path[i]]; o[path[path.length - 1]] = v; }); }
   else if (kind === 'tdue') S.updateConfig((c) => { const t = c.tasks.find((x) => x.id === a); if (t) { t.due = v || null; if (v) { t.week = null; if (!t.firstDue || v < t.firstDue) t.firstDue = v; } } });
   delete ui.drafts[dk]; render();
@@ -119,16 +123,16 @@ function viewHoy() {
 }
 
 // Registro de secciones de Hoy: cada una devuelve { id, html } (o null si no se muestra).
-const SEC_NAMES = { sueno: 'Sueño', melatonina: 'Melatonina', tareas: 'Tareas', gimnasio: 'Gimnasio', manana: 'Mañana', tarde: 'Tarde', noche: 'Noche', comidas: 'Comidas', agua: 'Agua' };
+const SEC_NAMES = { sueno: 'Sueño', melatonina: 'Melatonina', tareas: 'Tareas', gimnasio: 'Gimnasio', manana: 'Mañana', tarde: 'Tarde', noche: 'Noche', comidas: 'Comidas', agua: 'Agua', suplementos: 'Suplementos' };
 const hoyLayout = () => F.normalizeLayout(S.getConfig().hoyLayout);
 // Envuelve una sección: título tocable (pliega, con resumen a la derecha) + chincheta + mover.
-function sec(id, name, color, sum, body) {
-  const l = hoyLayout(), folded = l.collapsed.includes(id), pinned = l.pinned.includes(id);
+function sec(id, name, color, sum, body, fold) {
+  const l = hoyLayout(), folded = fold !== undefined ? fold : l.collapsed.includes(id), pinned = l.pinned.includes(id);
   const html = `<section class="sec" data-sec="${id}"><div class="sec-h hx"><button class="sec-t" data-a="sec-fold" data-id="${id}" aria-expanded="${!folded}"><span class="dot" style="--c:${color}"></span><span class="sec-n">${esc(name)}</span><span class="sec-sum">${esc(sum || '')}</span>${ico(folded ? 'down' : 'up', 'width="18" height="18"')}</button><button class="icobtn sec-b ${pinned ? 'on' : ''}" data-a="sec-pin" data-id="${id}" aria-pressed="${pinned}" aria-label="${pinned ? 'Quitar de las fijadas' : 'Fijar arriba'}">${ico('pin')}</button><button class="icobtn sec-b" data-a="sec-move" data-id="${id}" aria-label="Mover sección">${ico('move')}</button></div>${folded ? '' : body}</section>`;
   return { id, html };
 }
 function hoyBody(k, day, cfg, isToday) {
-  const parts = [sleepSection(k, day, cfg), melatoninSection(k, day, cfg), tasksHoy(k), gymCard(k, day), ...BLOCKS.map((b) => blockSection(b, k)), mealsSection(k, cfg), waterSection(k, cfg, isToday)];
+  const parts = [sleepSection(k, day, cfg), melatoninSection(k, day, cfg), tasksHoy(k), gymCard(k, day), ...BLOCKS.map((b) => blockSection(b, k)), suppSection(k, day, cfg, isToday), mealsSection(k, cfg), waterSection(k, cfg, isToday)];
   const map = new Map(parts.filter(Boolean).map((x) => [x.id, x.html]));
   return F.orderedIds(cfg.hoyLayout).map((id) => map.get(id) || '').join('');
 }
@@ -240,6 +244,74 @@ function mealsSection(k, cfg) {
   return sec('comidas', 'Comidas', 'var(--ok)', `${fmtN(bars.e.kcal)} / ${fmtN(cfg.goals.kcal)} kcal`, `${bars.card}${bars.warn ? `<div style="margin-top:8px">${bars.warn}</div>` : ''}${warn ? `<div style="margin-top:8px">${warn}</div>` : ''}<div class="stack" style="margin-top:10px">${cards}</div>`);
 }
 
+// ---------- SUPLEMENTOS y CAFEÍNA ----------
+const QUICK_CAF = [['c-volt', 'Volt'], ['c-pre', 'Pre-entreno'], ['c-cafe', 'Café']];
+function suppRow(su, k, taken) {
+  const sub = [su.dose, SP.WHEN[su.when]].filter(Boolean).join(' · ');
+  const body = `<span class="item-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P.pill}</svg></span><span class="item-t"><span class="item-name">${esc(su.name)}${su.have ? '' : '<span class="tag est">Por comprar</span>'}</span><span class="item-sub">${esc(sub)}</span></span>`;
+  if (!su.have) return `<div class="item nohave" style="--c:var(--tarde)">${body}<button class="chip" data-a="supp-have" data-id="${esc(su.id)}">Ya lo tengo</button></div>`;
+  const on = !!taken[su.id];
+  return `<button class="item ${on ? 'done on' : ''}" style="--c:var(--tarde)" data-a="supp" data-id="${esc(su.id)}" aria-pressed="${on}">${body}${chk(on)}</button>`;
+}
+function caffeineBlock(k, day, cfg, isToday) {
+  const c = cfg.caffeine, tot = SP.caffeineTotal(cfg, day), pct = Math.min(100, (tot / c.limit) * 100);
+  const col = tot > c.limit ? 'var(--bad)' : tot >= c.limit * SP.WARN_FRAC ? 'var(--warn)' : 'var(--accent)';
+  const warns = SP.caffeineWarnings(cfg, day, k, S.getDay, S.addDays).map((w) => alertBox(esc(w.text), w.kind === 'bad' ? 'bad' : w.kind === 'info' ? 'info' : '', w.kind === 'info' ? 'info' : 'alert')).join('');
+  const quick = QUICK_CAF.filter(([i]) => SP.drinkById(cfg, i)).map(([i, l]) => `<button class="chip add" data-a="caf-add" data-id="${i}">+ ${l}</button>`).join('') + '<button class="chip add" data-a="caf-other">+ Otro</button>';
+  const list = SP.caffeineEntries(day).map((e, i) => { const inf = SP.entryInfo(cfg, e); return `<div class="crow"><span class="cn">${esc(inf.name)}<small>${inf.approx ? '~' : ''}${fmtN(inf.mg)} mg</small></span>${dfield('', 'time', 'caf|' + k + '|' + i, e.at)}<button class="icobtn" data-a="caf-del" data-i="${i}" aria-label="Quitar ${esc(inf.name)}">${ico('x')}</button></div>`; }).join('');
+  return `<div class="card caf"><div class="bar-l"><span><b>Cafeína</b></span><span><b>${fmtN(tot)}</b> / ${fmtN(c.limit)} mg</span></div><div class="bar" style="--c:${col}"><i style="width:${pct}%"></i></div><div class="chips">${quick}</div>${list ? `<div class="clist">${list}</div>` : ''}<p class="tiny" style="margin-top:8px">Aprox. · revisa la etiqueta. <button class="lnk" data-a="caf-cfg">Ajustar límite y bebidas</button></p></div>${warns ? `<div style="margin-top:8px">${warns}</div>` : ''}`;
+}
+function suppSection(k, day, cfg, isToday) {
+  const list = SP.activeSupps(cfg), pr = SP.suppProgress(cfg, day), taken = day.supps || {};
+  const tot = SP.caffeineTotal(cfg, day);
+  const sum = [pr.total ? `${pr.done}/${pr.total}` : '', tot ? `${fmtN(tot)} mg` : ''].filter(Boolean).join(' · ');
+  const rows = list.length ? `<div class="stack">${list.map((su) => suppRow(su, k, taken)).join('')}</div>` : '<div class="card muted small">No tienes suplementos activos. Agrégalos abajo.</div>';
+  return sec('suplementos', 'Suplementos', 'var(--tarde)', sum, `${rows}<div class="btns" style="margin-top:8px"><button class="btn" data-a="add-supp">${ico('plus')}Nuevo suplemento</button></div><div style="margin-top:12px">${caffeineBlock(k, day, cfg, isToday)}</div>`);
+}
+const nowHM = (k) => (k === S.todayKey() ? S.fmtMin(S.nowMin()) : '12:00');
+function addCaffeine(k, entry) {
+  S.updateDay(k, (d) => { if (!Array.isArray(d.caffeine)) d.caffeine = []; d.caffeine.push({ at: nowHM(k), ...entry }); });
+  const cfg = S.getConfig(), w = SP.caffeineWarnings(cfg, S.getDay(k), k, S.getDay, S.addDays).find((x) => x.kind === 'bad');
+  if (w) toast(w.text);
+}
+function suppSheet(id) {
+  const su = id ? S.getConfig().supplements.find((x) => x.id === id) : { name: '', dose: '', when: 'manana', have: false, archived: false };
+  if (!su) return;
+  openSheet(`<h2>${id ? 'Editar suplemento' : 'Nuevo suplemento'}</h2><form id="suppForm" data-id="${esc(id || '')}">
+    <label class="fld"><span>Nombre</span><input class="inp" name="name" required maxlength="60" value="${esc(su.name)}"></label>
+    <label class="fld"><span>Dosis</span><input class="inp" name="dose" maxlength="40" placeholder="5 g, 1 cápsula…" value="${esc(su.dose)}"></label>
+    <label class="fld"><span>Momento</span><select class="inp" name="when">${SP.WHEN_IDS.map((w) => `<option value="${w}" ${su.when === w ? 'selected' : ''}>${SP.WHEN[w]}</option>`).join('')}</select></label>
+    <label class="chkline"><input type="checkbox" name="have" ${su.have ? 'checked' : ''}>Ya lo tengo</label>
+    <label class="chkline"><input type="checkbox" name="archived" ${su.archived ? 'checked' : ''}>Archivado (oculto en Hoy)</label>
+    <div class="btns"><button class="btn pri" type="submit" style="flex:1">Guardar</button><button class="btn" type="button" data-a="close">Cancelar</button>${id ? '<button class="btn danger" type="button" data-a="del-supp" data-id="' + esc(id) + '">Borrar</button>' : ''}</div></form>`);
+}
+function cafSheetHtml() {
+  const c = S.getConfig().caffeine;
+  const rows = c.drinks.map((d) => `<div class="li"><button class="nm" data-a="edit-drink" data-id="${esc(d.id)}"><b>${esc(d.name)}${d.approx ? '<span class="tag est">aprox.</span>' : ''}</b><small>${fmtN(d.mg)} mg</small></button></div>`).join('');
+  return `<h2>Cafeína</h2><form id="cafForm">
+    <div class="time-grid"><label class="fld"><span>Límite diario (mg)</span><input class="inp" name="limit" type="number" inputmode="numeric" min="50" step="10" required value="${esc(c.limit)}"></label>
+    <label class="fld"><span>Aviso después de</span><input class="inp" name="late" type="time" required value="${esc(c.lateHour)}"></label></div>
+    <div class="btns"><button class="btn pri" type="submit" style="flex:1">Guardar</button><button class="btn" type="button" data-a="close">Cerrar</button></div></form>
+    <div class="sec-h" style="margin-top:16px">Bebidas</div><div class="stack">${rows}</div><div class="btns"><button class="btn" data-a="edit-drink" data-id="">${ico('plus')}Nueva bebida</button></div>`;
+}
+function drinkSheet(id) {
+  const d = id ? S.getConfig().caffeine.drinks.find((x) => x.id === id) : { name: '', mg: '', approx: true };
+  if (!d) return;
+  openSheet(`<h2>${id ? 'Editar bebida' : 'Nueva bebida'}</h2><form id="drinkForm" data-id="${esc(id || '')}">
+    <label class="fld"><span>Nombre</span><input class="inp" name="name" required maxlength="60" value="${esc(d.name)}"></label>
+    <label class="fld"><span>Cafeína (mg)</span><input class="inp" name="mg" type="number" inputmode="numeric" min="0" step="1" required value="${esc(d.mg)}"></label>
+    <label class="chkline"><input type="checkbox" name="approx" ${d.approx ? 'checked' : ''}>Es aproximado (revisa la etiqueta)</label>
+    <div class="btns"><button class="btn pri" type="submit" style="flex:1">Guardar</button><button class="btn" type="button" data-a="caf-cfg">Cancelar</button>${id ? '<button class="btn danger" type="button" data-a="del-drink" data-id="' + esc(id) + '">Borrar</button>' : ''}</div></form>`);
+}
+function cafOtherSheet() {
+  const cfg = S.getConfig();
+  const chips = cfg.caffeine.drinks.map((d) => `<button class="chip" data-a="caf-add" data-id="${esc(d.id)}" data-close="1">${esc(d.name)} · ${fmtN(d.mg)} mg</button>`).join('');
+  openSheet(`<h2>Añadir cafeína</h2><div class="chips" style="margin-top:0">${chips}</div><form id="cafOtherForm" style="margin-top:14px"><div class="sec-h">Otra cosa</div>
+    <label class="fld"><span>Qué tomaste</span><input class="inp" name="name" required maxlength="60"></label>
+    <label class="fld"><span>Cafeína (mg)</span><input class="inp" name="mg" type="number" inputmode="numeric" min="0" step="1" required></label>
+    <div class="btns"><button class="btn pri" type="submit" style="flex:1">Añadir</button><button class="btn" type="button" data-a="close">Cancelar</button></div></form>`);
+}
+
 function waterSection(k, cfg, isToday) {
   const total = S.waterTotal(k), goal = cfg.waterGoalMl || 3000;
   const entries = S.getDay(k).water || [];
@@ -328,12 +400,17 @@ function relDay(k) {
 
 function gymCard(k, day) {
   const g = day.gym || null;
-  if (g && g.skipped) return sec('gimnasio', 'Gimnasio', 'var(--text-3)', 'No fuiste', `<button class="card gcard dim" data-tab="gym"><span class="item-ico" style="--c:var(--text-3)">${ico('dumbbell')}</span><span class="item-t"><span class="item-name">Gimnasio</span><span class="item-sub">No fuiste al gym</span></span>${ico('right')}</button>`);
+  if (g && g.skipped) {
+    const body = `<button class="card gcard dim" data-tab="gym"><span class="item-ico" style="--c:var(--text-3)">${ico('dumbbell')}</span><span class="item-t"><span class="item-name">Gimnasio</span><span class="item-sub">No fuiste al gym</span></span>${ico('right')}</button><div class="btns"><button class="btn" data-a="gym-skip">Reabrir</button></div>`;
+    return sec('gimnasio', 'Gimnasio', 'var(--text-3)', 'No fuiste', body, !ui.skipOpen[k]);
+  }
   const plan = G.dayPlan(genv(), k), t = plan.type;
   const sub = plan.items.length ? `${plan.doneSets}/${plan.target} series · ${G.fmtTime(plan.minutes)}` : (t === 'rest' ? 'Día de descanso' : 'Sin ejercicios');
   const pct = plan.target ? Math.round((plan.doneSets / plan.target) * 100) : 0;
   const gsum = plan.target ? `${G.TYPE_NAME[t] || 'Gym'} ${plan.doneSets}/${plan.target}` : (G.TYPE_NAME[t] || '');
-  return sec('gimnasio', 'Gimnasio', 'var(--ok)', gsum, `<button class="card gcard ${g && g.done ? 'ok' : ''}" data-tab="gym" style="--c:var(--ok)"><span class="item-ico">${ico('dumbbell')}</span><span class="item-t"><span class="item-name">${G.TYPE_NAME[t] || 'Gimnasio'}${g && g.done ? ' · terminada' : ''}</span><span class="item-sub">${esc(sub)}</span></span>${ico('right')}</button>${plan.target ? `<div class="bar" style="--c:var(--ok);margin-top:6px"><i style="width:${pct}%"></i></div>` : ''}`);
+  const gcaf = t === 'upper' || t === 'lower'
+    ? [['c-volt', '+ Volt'], ['c-pre', '+ Pre-entreno']].filter(([i]) => SP.drinkById(S.getConfig(), i)).map(([i, l]) => `<button class="chip add" data-a="caf-add" data-id="${i}">${l}</button>`).join('') : '';
+  return sec('gimnasio', 'Gimnasio', 'var(--ok)', gsum, `<button class="card gcard ${g && g.done ? 'ok' : ''}" data-tab="gym" style="--c:var(--ok)"><span class="item-ico">${ico('dumbbell')}</span><span class="item-t"><span class="item-name">${G.TYPE_NAME[t] || 'Gimnasio'}${g && g.done ? ' · terminada' : ''}</span><span class="item-sub">${esc(sub)}</span></span>${ico('right')}</button>${plan.target ? `<div class="bar" style="--c:var(--ok);margin-top:6px"><i style="width:${pct}%"></i></div>` : ''}<div class="chips">${gcaf}<button class="chip add" data-a="gym-skip">No voy hoy</button></div>`);
 }
 
 function rotCard(title, r) {
@@ -695,9 +772,11 @@ function viewHabitos() {
     if (!items.length) return '';
     return `<section class="sec"><div class="sec-h"><span class="dot" style="--c:${b.color}"></span>${b.name}</div>${items.map(({ h, i }) => li(h, i)).join('')}</section>`;
   }).join('');
+  const sli = cfg.supplements.map((su) => `<div class="li ${su.archived ? 'arch' : ''}"><button class="nm" data-a="edit-supp" data-id="${esc(su.id)}"><b>${esc(su.name)}</b><small>${esc([su.dose, SP.WHEN[su.when]].filter(Boolean).join(' · '))}${su.have ? '' : ' · por comprar'}${su.archived ? ' · archivado' : ''}</small></button></div>`).join('');
+  const supps = `<section class="sec"><div class="sec-h"><span class="dot" style="--c:var(--tarde)"></span>Suplementos</div>${sli}<div class="btns"><button class="btn pri" data-a="add-supp">${ico('plus')}Nuevo suplemento</button><button class="btn" data-a="caf-cfg">${ico('coffee')}Cafeína</button></div></section>`;
   return `<header class="hdr"><div class="hdr-text"><div class="hdr-eyebrow">Listas</div><h1 class="hdr-title">Hábitos</h1></div></header>${listSelector()}
   <div class="btns"><button class="btn pri" data-a="add-habit">${ico('plus')}Nuevo hábito</button><button class="btn" data-a="all">${ico('list')}Ver todas mis cosas</button></div>
-  ${hs}`;
+  ${hs}${supps}`;
 }
 
 // ---------- LISTAS: Comidas (tiempos, recetas, alimentos) ----------
@@ -930,7 +1009,18 @@ function onClick(e) {
     case 'edit-meal': mealSheet(id); break;
     case 'gym-prev': case 'gym-next': ui.date = S.addDays(k, a === 'gym-prev' ? -1 : 1); ui.followToday = ui.date === S.todayKey(); render(); break;
     case 'gym-type': S.updateDay(k, (d) => { gx(d).type = el.dataset.v; }); break;
-    case 'gym-skip': S.updateDay(k, (d) => { const g = gx(d); g.skipped = !g.skipped; }); break;
+    case 'gym-skip': S.updateDay(k, (d) => { const g = gx(d); g.skipped = !g.skipped; }); delete ui.skipOpen[k]; break;
+    case 'supp': S.updateDay(k, (d) => { d.supps = d.supps || {}; if (d.supps[id]) delete d.supps[id]; else d.supps[id] = true; }); break;
+    case 'supp-have': S.updateConfig((c) => { const x = c.supplements.find((y) => y.id === id); if (x) x.have = true; }); break;
+    case 'add-supp': suppSheet(null); break;
+    case 'edit-supp': suppSheet(id); break;
+    case 'del-supp': if (confirm('¿Borrar este suplemento?')) { S.updateConfig((c) => { c.supplements = c.supplements.filter((x) => x.id !== id); }); closeSheet(); } break;
+    case 'caf-add': addCaffeine(k, { drink: id }); if (el.dataset.close) closeSheet(); break;
+    case 'caf-other': cafOtherSheet(); break;
+    case 'caf-del': S.updateDay(k, (d) => { if (Array.isArray(d.caffeine)) d.caffeine.splice(Number(el.dataset.i), 1); }); break;
+    case 'caf-cfg': openSheet(cafSheetHtml()); break;
+    case 'edit-drink': drinkSheet(id || null); break;
+    case 'del-drink': if (confirm('¿Borrar esta bebida? Las tomas ya anotadas con ella quedan sin nombre.')) { S.updateConfig((c) => { c.caffeine.drinks = c.caffeine.drinks.filter((x) => x.id !== id); }); openSheet(cafSheetHtml()); } break;
     case 'gym-one': S.updateDay(k, (d) => { const g = gxType(d, k); g.alloc[el.dataset.key] = G.rotationFor(genv(), k, el.dataset.key, id).alloc; }); break;
     case 'gym-mil': S.updateDay(k, (d) => { const g = gxType(d, k); g.military = !G.militaryState(genv(), k, g).on; }); break;
     case 'gym-extra': S.updateDay(k, (d) => { const g = gxType(d, k), f = el.dataset.v; g.extras[f] = !G.effExtras(g, g.type)[f]; }); break;
@@ -949,12 +1039,12 @@ function onClick(e) {
     case 'edit-gex': gexSheet(id); break;
     case 'del-gex': if (confirm('¿Borrar este ejercicio? Si solo quieres ocultarlo, mejor archívalo.')) { S.updateConfig((c) => { c.gym.exercises = c.gym.exercises.filter((e) => e.id !== id); }); closeSheet(); } break;
     case 'gex-up': case 'gex-down': S.updateConfig((c) => moveInGroup(c.gym.exercises, Number(el.dataset.i), a === 'gex-up' ? -1 : 1)); break;
-    case 'sec-fold': S.updateConfig((c) => { c.hoyLayout = F.normalizeLayout(c.hoyLayout); F.toggleFold(c.hoyLayout, id); }); break;
+    case 'sec-fold': if (id === 'gimnasio' && (S.getDay(k).gym || {}).skipped) { ui.skipOpen[k] = !ui.skipOpen[k]; render(); break; } S.updateConfig((c) => { c.hoyLayout = F.normalizeLayout(c.hoyLayout); F.toggleFold(c.hoyLayout, id); }); break;
     case 'sec-pin': secPin(id); break;
     case 'sec-move': orderSheet(id); break;
     case 'sec-up': case 'sec-down': secMove(id, a === 'sec-up' ? -1 : 1); break;
     case 'close': closeSheet(); break;
-    case 'shop-buy': S.updateConfig((c) => { const it = c.shopping.items.find((x) => x.id === id); if (!it) return; it.bought = !it.bought; it.boughtAt = it.bought ? Date.now() : null; }); break;
+    case 'shop-buy': S.updateConfig((c) => { const it = c.shopping.items.find((x) => x.id === id); if (!it) return; it.bought = !it.bought; it.boughtAt = it.bought ? Date.now() : null; if (it.bought) SP.markHaveByName(c, it.name); }); break;
     case 'shop-back': S.updateConfig((c) => { const it = c.shopping.items.find((x) => x.id === id); if (it) { it.bought = false; it.boughtAt = null; } }); break;
     case 'shop-up': case 'shop-down': S.updateConfig((c) => movePending(c.shopping.items, Number(el.dataset.i), a === 'shop-up' ? -1 : 1)); break;
     case 'shop-done-toggle': ui.shopDone = !ui.shopDone; render(); break;
@@ -1058,6 +1148,26 @@ function onSubmit(e) {
     const data = { name: String(fd.get('name')).trim() || 'Sin nombre', muscle: String(fd.get('muscle') || '').trim(), part: String(fd.get('part') || '').trim(), group: fd.get('group') || 'upper', sets: Math.round(g('sets', 2, 1)), warmup: fd.has('warmup'), rest: Math.round(g('rest', 3, 0.5) * 60), repMin, repMax: Math.max(repMin, Math.round(g('repMax', 8, 1))), unit: kgOnly ? 'kg' : (fd.get('unit') === 'lb' ? 'lb' : 'kg'), straps: fd.has('straps'), kgOnly, archived: fd.has('archived') };
     S.updateConfig((c) => { if (id) { const e = c.gym.exercises.find((x) => x.id === id); if (e) Object.assign(e, data); } else c.gym.exercises.push({ id: uid(), label: '', slot: '', subs: [], ...data }); });
     closeSheet(); return;
+  }
+  if (f.id === 'suppForm') {
+    const id = f.dataset.id, fd = new FormData(f), name = String(fd.get('name')).trim(); if (!name) return;
+    const data = { name, dose: String(fd.get('dose') || '').trim(), when: SP.WHEN_IDS.includes(fd.get('when')) ? fd.get('when') : 'manana', have: fd.has('have'), archived: fd.has('archived') };
+    S.updateConfig((c) => { if (id) { const x = c.supplements.find((y) => y.id === id); if (x) Object.assign(x, data); } else c.supplements.push({ id: uid(), ...data }); });
+    closeSheet(); return;
+  }
+  if (f.id === 'cafForm') {
+    const fd = new FormData(f), limit = Math.max(50, Math.round(Number(fd.get('limit')) || 400)), late = String(fd.get('late') || '16:00');
+    S.updateConfig((c) => { c.caffeine.limit = limit; c.caffeine.lateHour = late; }); toast('Guardado.'); return;
+  }
+  if (f.id === 'drinkForm') {
+    const id = f.dataset.id, fd = new FormData(f), name = String(fd.get('name')).trim(); if (!name) return;
+    const data = { name, mg: Math.max(0, Number(fd.get('mg')) || 0), approx: fd.has('approx') };
+    S.updateConfig((c) => { if (id) { const x = c.caffeine.drinks.find((y) => y.id === id); if (x) Object.assign(x, data); } else c.caffeine.drinks.push({ id: uid(), ...data }); });
+    openSheet(cafSheetHtml()); return;
+  }
+  if (f.id === 'cafOtherForm') {
+    const fd = new FormData(f), name = String(fd.get('name')).trim(); if (!name) return;
+    addCaffeine(ui.date, { drink: null, name, mg: Math.max(0, Number(fd.get('mg')) || 0) }); closeSheet(); return;
   }
   if (f.id === 'shopForm') {
     const id = f.dataset.id, fd = new FormData(f), name = String(fd.get('name')).trim(); if (!name) return;

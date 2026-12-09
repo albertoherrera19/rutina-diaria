@@ -448,3 +448,16 @@ a { color: var(--accent); text-underline-offset: 3px; }
 .unit-b { min-height: 44px; display: flex; align-items: center; }
 .sec-t { font: inherit; font-stretch: 75%; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text); }
 .sec-t .sec-sum { text-transform: none; letter-spacing: 0; font-stretch: 100%; }
+
+/* Suplementos y cafeína */
+.item.nohave .item-ico, .item.nohave .item-t { opacity: 0.55; }
+.item.nohave .chip { flex: none; margin: 0; }
+.caf .bar-l { display: flex; justify-content: space-between; margin-bottom: 6px; font-size: 14px; }
+.clist { display: grid; gap: 6px; margin-top: 8px; }
+.crow { display: flex; align-items: center; gap: 8px; }
+.crow .cn { flex: 1; min-width: 0; font-size: 14px; overflow-wrap: anywhere; }
+.crow .cn small { display: block; color: var(--text-3); font-size: 12px; }
+.crow .dfld { flex: none; }
+.crow .dfld .inp { width: 112px; flex: none; }
+.crow .icobtn { width: 40px; height: 44px; background: transparent; border: 0; flex: none; }
+.lnk { color: var(--accent); font: inherit; font-weight: 650; min-height: 32px; text-decoration: underline; }
