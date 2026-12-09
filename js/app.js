@@ -223,7 +223,7 @@ function sleepSection(k, day, cfg) {
   let cafAlert = '';
   if (cafTot > cfg.caffeine.limit) cafAlert += alertBox(`Hoy llevas <b>${fmtN(cafTot)} mg</b> de cafeína (tu límite es ${fmtN(cfg.caffeine.limit)}). Puede quitarte el sueño esta noche.`, 'bad');
   if (cafLate) cafAlert += alertBox(`Tomaste cafeína después de las <b>${esc(SP.fmtHour12(cfg.caffeine.lateHour))}</b>: puede costarte el sueño.`, 'bad');
-  const mel = cfg.showMelatonin !== false ? melatoninRow(k, day, cfg) : '';
+  const mel = cfg.showMelatonin !== false ? melatoninRow(k, day, cfg) : '<div class="mel-off">Melatonina oculta · <button class="lnk" data-a="mel-show">Mostrar</button></div>';
   const faces = [1, 2, 3, 4, 5].map((n) => `<button class="face ${sl.quality === n ? 'on' : ''}" data-a="quality" data-v="${n}" aria-label="Calidad ${n} de 5">${ico('f' + n)}</button>`).join('');
   const stats = mins ? `<div class="stats"><div class="stat"><b>${S.fmtDur(mins)}</b><span>dormidas</span></div><div class="stat"><b>${cycles.toFixed(1).replace('.0', '')}</b><span>ciclos de 90 min</span></div></div>` : '';
   return sec('sueno', 'Sueño', 'var(--noche)', mins ? S.fmtDur(mins) : '', `${cafAlert ? `<div class="stack" style="margin-bottom:8px">${cafAlert}</div>` : ''}<div class="card"><div class="time-grid">${dfield('Me dormí', 'time', 'sleep|' + k + '|bed', sl.bed)}${dfield('Desperté', 'time', 'sleep|' + k + '|wake', sl.wake)}</div><div class="fq">¿Cómo te levantaste?</div><div class="faces" role="group" aria-label="¿Cómo te levantaste?">${faces}</div>${mel}${stats}${sug}</div>`);
@@ -241,7 +241,7 @@ function habitRow(h, k, color) {
   const cnt = S.habitCount(h, k), times = Math.max(1, h.timesPerDay || 1), done = cnt >= times;
   const f = h.freq || {}, blocked = S.fastBlocked(h, k);
   let sub = '';
-  if (blocked) sub = '<span class="item-sub">No se pudo: ya comiste</span>';
+  if (blocked) sub = `<span class="item-sub">${S.fastReason(k) === 'sugar' ? 'No se pudo: tomaste algo con azúcar' : 'No se pudo: ya comiste'}</span>`;
   else if (f.type === 'perWeek') {
     const pd = S.perWeekDone(h, k), n = f.n || 1, left = S.daysLeftInWeek(k), short = pd < n;
     sub = `<span class="item-sub">${pd}/${n} esta semana</span>`;
@@ -387,12 +387,13 @@ function cafSheetHtml() {
     <div class="sec-h" style="margin-top:16px">Bebidas</div><div class="stack">${rows}</div><div class="btns"><button class="btn" data-a="edit-drink" data-id="">${ico('plus')}Nueva bebida</button></div>`;
 }
 function drinkSheet(id) {
-  const d = id ? S.getConfig().caffeine.drinks.find((x) => x.id === id) : { name: '', mg: '', approx: true };
+  const d = id ? S.getConfig().caffeine.drinks.find((x) => x.id === id) : { name: '', mg: '', approx: true, sugar: false };
   if (!d) return;
   openSheet(`<h2>${id ? 'Editar bebida' : 'Nueva bebida'}</h2><form id="drinkForm" data-id="${esc(id || '')}">
     <label class="fld"><span>Nombre</span><input class="inp" name="name" required maxlength="60" value="${esc(d.name)}"></label>
     <label class="fld"><span>Cafeína (mg)</span><input class="inp" name="mg" type="number" inputmode="numeric" min="0" step="1" required value="${esc(d.mg)}"></label>
     <label class="chkline"><input type="checkbox" name="approx" ${d.approx ? 'checked' : ''}>Es aproximado (revisa la etiqueta)</label>
+    <label class="chkline"><input type="checkbox" name="sugar" ${d.sugar ? 'checked' : ''}>Tiene azúcar/calorías (rompe el ayuno)</label>
     <div class="btns"><button class="btn pri" type="submit" style="flex:1">Guardar</button><button class="btn" type="button" data-a="caf-cfg">Cancelar</button>${id ? '<button class="btn danger" type="button" data-a="del-drink" data-id="' + esc(id) + '">Borrar</button>' : ''}</div></form>`);
 }
 function cafOtherSheet() {
@@ -1062,7 +1063,7 @@ function habitSheet(id) {
     <div class="fld ${f.type === 'weekdays' ? '' : 'hide'}" data-show="weekdays"><span>Qué días</span><div class="days">${order.map((d) => `<label><input type="checkbox" name="day" value="${d}" ${days.includes(d) ? 'checked' : ''}><span>${DAYS[d]}</span></label>`).join('')}</div></div>
     <label class="fld ${f.type === 'perWeek' || f.type === 'everyN' ? '' : 'hide'}" data-show="n"><span>N</span><input class="inp" name="n" type="number" inputmode="numeric" min="1" max="30" value="${esc(f.n || 1)}"></label>
     <label class="fld"><span>Veces al día</span><input class="inp" name="times" type="number" inputmode="numeric" min="1" max="20" value="${esc(h.timesPerDay || 1)}"></label>
-    <label class="chkline"><input type="checkbox" name="fasting" ${h.fasting ? 'checked' : ''}>En ayunas (no se puede si ya comiste o tomaste cafeína)</label>
+    <label class="chkline"><input type="checkbox" name="fasting" ${h.fasting ? 'checked' : ''}>En ayunas (no se puede si ya comiste o tomaste algo con azúcar)</label>
     <label class="chkline"><input type="checkbox" name="optional" ${h.optional ? 'checked' : ''}>Es opcional</label>
     <label class="chkline"><input type="checkbox" name="archived" ${h.archived ? 'checked' : ''}>Archivado (oculto en Hoy)</label>
     <div class="btns"><button class="btn pri" type="submit" style="flex:1">Guardar</button><button class="btn" type="button" data-a="close">Cancelar</button>${id ? `<button class="btn" type="button" data-a="gcal-habit" data-id="${esc(id)}">${ico('bell')}Recordatorio</button>` : ''}${id ? '<button class="btn danger" type="button" data-a="del-habit" data-id="' + esc(id) + '">Borrar</button>' : ''}</div></form>`);
@@ -1198,6 +1199,7 @@ function onClick(e) {
       break;
     }
     case 'fold': S.updateConfig((c) => { F.toggleFolded(c, id); }); break;
+    case 'mel-show': S.updateConfig((c) => { c.showMelatonin = true; }); break;
     case 'mel-hide': S.updateConfig((c) => { c.showMelatonin = false; }); toast('Melatonina oculta. Puedes volver a mostrarla en Ajustes.'); break;
     case 'meal-newrec': recipeSheet(null, id); break;
     case 'extra-step': {
@@ -1397,7 +1399,7 @@ function onSubmit(e) {
   }
   if (f.id === 'drinkForm') {
     const id = f.dataset.id, fd = new FormData(f), name = String(fd.get('name')).trim(); if (!name) return;
-    const data = { name, mg: Math.max(0, Number(fd.get('mg')) || 0), approx: fd.has('approx') };
+    const data = { name, mg: Math.max(0, Number(fd.get('mg')) || 0), approx: fd.has('approx'), sugar: fd.has('sugar') };
     S.updateConfig((c) => { if (id) { const x = c.caffeine.drinks.find((y) => y.id === id); if (x) Object.assign(x, data); } else c.caffeine.drinks.push({ id: uid(), ...data }); });
     openSheet(cafSheetHtml()); return;
   }
@@ -1533,6 +1535,7 @@ function init() {
   window.addEventListener('online', () => sync.syncNow());
   setInterval(() => { rollDay(); if (ui.tab === 'hoy' && !sheetEl && !isEditing()) render(); }, 60000);
   render();
+  if (window.__splashHide) window.__splashHide();
   sync.syncNow();
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
     navigator.serviceWorker.register('sw.js').catch(() => {});
@@ -1543,48 +1546,60 @@ function setupGestures() {
   let g = null;
   const stop = () => { if (g && g.timer) clearTimeout(g.timer); g = null; };
   document.addEventListener('click', (e) => {
-    if (Date.now() < ui.noClickUntil && e.target.closest('.swp')) { e.stopPropagation(); e.preventDefault(); return; }
-    if (ui.swOpen && !e.target.closest('.swp-del')) {
-      const open = e.target.closest('.swp.open'); ui.swOpen = null;
+    const t = e.target.closest ? e.target : e.target.parentElement; if (!t || !t.closest) return;
+    const del = t.closest('.swp-del');
+    // "Quitar" solo vale con la fila deslizada; si no, el toque nunca llega al botón ni marca nada.
+    if (del && !del.closest('.swp').classList.contains('open')) { e.stopPropagation(); e.preventDefault(); return; }
+    if (Date.now() < ui.noClickUntil && t.closest('.swp')) { e.stopPropagation(); e.preventDefault(); return; }
+    if (ui.swOpen && !del) {
+      const open = t.closest('.swp.open'); ui.swOpen = null;
       document.querySelectorAll('.swp.open').forEach((x) => x.classList.remove('open'));
       if (open) { e.stopPropagation(); e.preventDefault(); }
     }
   }, true);
   document.addEventListener('contextmenu', (e) => { if (e.target.closest && e.target.closest('.swp')) e.preventDefault(); });
-  document.addEventListener('pointerdown', (e) => {
-    const inn = e.target.closest && e.target.closest('.swp-in'); if (!inn || (e.pointerType === 'mouse' && e.button !== 0)) return;
-    if (e.target.closest('.counter, .chip, .tchk')) return;
+  const begin = (target, x, y) => {
+    const inn = target.closest && target.closest('.swp-in'); if (!inn) return;
+    if (target.closest('.counter, .chip, .tchk')) return;
     const w = inn.parentElement;
-    g = { w, inn, x: e.clientX, y: e.clientY, dx: 0, sw: false, id: w.dataset.hid, open: w.classList.contains('open') };
+    g = { w, inn, x, y, dx: 0, sw: false, id: w.dataset.hid, open: w.classList.contains('open') };
     g.timer = setTimeout(() => {
       if (!g || g.sw) return;
       const id = g.id; g = null; ui.noClickUntil = Date.now() + 700;
       if (navigator.vibrate) { try { navigator.vibrate(15); } catch (er) { /* noop */ } }
       habitSheet(id);
     }, 500);
-  });
-  document.addEventListener('pointermove', (e) => {
+  };
+  const move = (x, y, ev) => {
     if (!g) return;
-    const dx = e.clientX - g.x, dy = e.clientY - g.y;
+    const dx = x - g.x, dy = y - g.y;
     if (!g.sw) {
-      if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { stop(); return; }
+      if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { stop(); return; } // scroll vertical
       if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy)) { g.sw = true; clearTimeout(g.timer); g.inn.style.transition = 'none'; }
-      else { if (Math.hypot(dx, dy) > 8) clearTimeout(g.timer); return; }
+      else { if (Math.hypot(dx, dy) > 10) clearTimeout(g.timer); return; }
     }
+    if (ev && ev.cancelable) ev.preventDefault();
     g.dx = (g.open ? -90 : 0) + dx;
     g.inn.style.transform = `translateX(${Math.max(-110, Math.min(0, g.dx))}px)`;
-  });
+  };
   const end = (cancel) => {
     if (!g) return;
     if (g.sw) {
-      const open = !cancel && g.dx <= -70;
+      const open = !cancel && g.dx <= -65;
       g.inn.style.transition = ''; g.inn.style.transform = '';
-      g.w.classList.toggle('open', open); ui.swOpen = open ? g.id : null; ui.noClickUntil = Date.now() + 400;
+      g.w.classList.toggle('open', open); ui.swOpen = open ? g.id : null; ui.noClickUntil = Date.now() + 450;
     }
     stop();
   };
-  document.addEventListener('pointerup', () => end(false));
-  document.addEventListener('pointercancel', () => end(true));
+  // Dedo (iOS): touch events; ratón: pointer events.
+  document.addEventListener('touchstart', (e) => { if (e.touches.length !== 1) { stop(); return; } const t = e.touches[0]; begin(e.target, t.clientX, t.clientY); }, { passive: true });
+  document.addEventListener('touchmove', (e) => { const t = e.touches[0]; if (t) move(t.clientX, t.clientY, e); }, { passive: false });
+  document.addEventListener('touchend', () => end(false));
+  document.addEventListener('touchcancel', () => end(true));
+  document.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'mouse' || e.button !== 0) return; begin(e.target, e.clientX, e.clientY); });
+  document.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse') move(e.clientX, e.clientY, null); });
+  document.addEventListener('pointerup', (e) => { if (e.pointerType === 'mouse') end(false); });
+  document.addEventListener('pointercancel', (e) => { if (e.pointerType === 'mouse') end(true); });
   setupDragOrder();
 }
 // Arrastrar filas de "Ordenar secciones" por el asa (pointer events: dedo o ratón). Suelta sobre otra fila del mismo grupo.

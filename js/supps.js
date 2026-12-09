@@ -3,6 +3,7 @@
 export const WHEN = { manana: 'Mañana', tarde: 'Tarde', noche: 'Noche', pre: 'Pre-entreno', post: 'Post-entreno' };
 export const WHEN_IDS = Object.keys(WHEN);
 export const WARN_FRAC = 0.75;
+const SUGAR_IDS = ['c-volt', 'c-coca']; // migración: bebidas sin el campo `sugar`
 export const STRONG_IDS = ['c-volt', 'c-pre']; // Volt y pre-entreno: los que cuentan para "días seguidos"
 
 const sup = (id, name, dose, when) => ({ id, name, dose, when, have: false, archived: false });
@@ -36,10 +37,10 @@ export const defaultCaffeine = () => ({
   limit: 400,
   lateHour: '16:00',
   drinks: [
-    { id: 'c-volt', name: 'Volt 300 ml', mg: 96, approx: true },
-    { id: 'c-pre', name: 'Pre-entreno 1 scoop', mg: 200, approx: true },
-    { id: 'c-cafe', name: 'Café 1 taza', mg: 95, approx: true },
-    { id: 'c-coca', name: 'Coca-Cola 500 ml', mg: 48, approx: true },
+    { id: 'c-volt', name: 'Volt 300 ml', mg: 96, approx: true, sugar: true },
+    { id: 'c-pre', name: 'Pre-entreno 1 scoop', mg: 200, approx: true, sugar: false },
+    { id: 'c-cafe', name: 'Café 1 taza', mg: 95, approx: true, sugar: false },
+    { id: 'c-coca', name: 'Coca-Cola 500 ml', mg: 48, approx: true, sugar: true },
   ],
 });
 
@@ -56,7 +57,7 @@ export function normalizeCaffeine(c) {
   const limit = Number(src.limit) > 0 ? Number(src.limit) : d.limit;
   const lateHour = /^\d{1,2}:\d{2}$/.test(src.lateHour || '') ? src.lateHour : d.lateHour;
   const drinks = Array.isArray(src.drinks)
-    ? src.drinks.filter((x) => x && x.id).map((x) => ({ id: String(x.id), name: String(x.name || 'Bebida'), mg: Math.max(0, Number(x.mg) || 0), approx: x.approx !== false }))
+    ? src.drinks.filter((x) => x && x.id).map((x) => ({ id: String(x.id), name: String(x.name || 'Bebida'), mg: Math.max(0, Number(x.mg) || 0), approx: x.approx !== false, sugar: typeof x.sugar === 'boolean' ? x.sugar : SUGAR_IDS.includes(String(x.id)) }))
     : d.drinks;
   return { limit, lateHour, drinks };
 }

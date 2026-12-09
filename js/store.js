@@ -192,12 +192,15 @@ export function importJSON(text) {
 // ---------- lógica de hábitos ----------
 export function activeHabits() { return state.config.habits.filter((h) => !h.archived); }
 export function hiddenToday(k) { return getDay(k).hidden || {}; }
-// Ayunas roto: ese día ya hay una comida marcada como comida o una toma de cafeína.
-export function fastBroken(k) {
+// Ayunas roto: ese día ya hay una comida marcada o una bebida con azúcar.
+// Motivo: 'meal' (comida marcada), 'sugar' (bebida con azúcar/calorías) o null. La cafeína sola no rompe el ayuno.
+export function fastReason(k) {
   const d = getDay(k);
-  if (Array.isArray(d.caffeine) && d.caffeine.length) return true;
-  return state.config.meals.some((m) => mealState(k, m.id).eaten);
+  if (state.config.meals.some((m) => mealState(k, m.id).eaten)) return 'meal';
+  if (Array.isArray(d.caffeine) && d.caffeine.some((e) => { const dr = e && e.drink ? SP.drinkById(state.config, e.drink) : null; return !!(dr && dr.sugar); })) return 'sugar';
+  return null;
 }
+export function fastBroken(k) { return fastReason(k) !== null; }
 // Hábito "en ayunas" que ya no se pudo hacer ese día (no cuenta como pendiente).
 export function fastBlocked(h, k) { return !!h.fasting && habitCount(h, k) === 0 && fastBroken(k); }
 // Días que quedan de la semana (lun-dom), contando k.
