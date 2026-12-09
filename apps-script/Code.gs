@@ -9,6 +9,7 @@
  *   { key, action: 'ping' }
  *   { key, action: 'pull', since: <ms> }          -> { ok, rows:[{id,json,updatedAt}], serverTime }
  *   { key, action: 'push', rows:[{id,json,updatedAt}] } -> { ok, accepted, newer:[...] }
+ *   { key, action: 'steps', steps: <n>, date?: 'YYYY-MM-DD' } -> { ok, steps, date }   (atajo del iPhone; fila "steps:FECHA")
  * Gana la escritura más reciente (updatedAt) por cada id.
  * Ids: "config" y "day:YYYY-MM-DD". Hoja: "Datos" con columnas id | json | updatedAt.
  */
@@ -73,6 +74,18 @@ function handle_(req) {
         accepted++;
       }
       return { ok: true, accepted: accepted, newer: newer, serverTime: Date.now() };
+    }
+
+    if (action === 'steps') {
+      var n = Math.round(Number(String(req.steps).replace(/[^0-9.,]/g, '').replace(',', '.')));
+      if (!isFinite(n) || n < 0 || n > 300000) return { ok: false, error: 'pasos invalidos' };
+      var date = /^\d{4}-\d{2}-\d{2}$/.test(String(req.date || '')) ? String(req.date) : Utilities.formatDate(new Date(), 'America/Lima', 'yyyy-MM-dd');
+      var sid = 'steps:' + date, now = Date.now(), json = JSON.stringify({ steps: n }), found = false;
+      for (var q = 0; q < values.length; q++) {
+        if (String(values[q][0]) === sid) { sh.getRange(q + 2, 1, 1, 3).setValues([[sid, json, now]]); found = true; break; }
+      }
+      if (!found) sh.appendRow([sid, json, now]);
+      return { ok: true, steps: n, date: date };
     }
 
     return { ok: false, error: 'accion desconocida' };

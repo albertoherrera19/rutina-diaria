@@ -158,6 +158,20 @@ export function applyRows(rows) {
         state.config = normalize({ config: data }).config;
         state.meta.configUpdatedAt = ts; queue.delete('config'); changed = true;
       }
+    } else if (r.id && r.id.startsWith('steps:')) {
+      // Pasos enviados por el atajo del iPhone (fila aparte para no chocar con el día).
+      const k = r.id.slice(6), n = Math.round(Number(data && data.steps));
+      state.meta.stepsTs = state.meta.stepsTs || {};
+      if (/^\d{4}-\d{2}-\d{2}$/.test(k) && isFinite(n) && n >= 0 && ts > (state.meta.stepsTs[k] || 0)) {
+        state.meta.stepsTs[k] = ts;
+        const goal = (state.config.goals && state.config.goals.steps) || 8000;
+        const d = { ...blankDay(), ...(state.days[k] || {}) };
+        d.steps = n; d.habits = { ...(d.habits || {}) };
+        if (n >= goal) { d.habits.pasos = Math.max(1, d.habits.pasos || 0); d.stepsAuto = true; }
+        else if (d.stepsAuto) { d.habits.pasos = 0; d.stepsAuto = false; }
+        const now = Date.now(); d.updatedAt = now; state.days[k] = d;
+        queue.add('day:' + k); state.meta.updatedAt = now; changed = true;
+      }
     } else if (r.id && r.id.startsWith('day:')) {
       const k = r.id.slice(4);
       const cur = state.days[k];
