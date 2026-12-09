@@ -407,3 +407,4 @@ a { color: var(--accent); text-underline-offset: 3px; }
 .sheet h2 { font-stretch: 70%; font-weight: 850; font-size: 26px; text-transform: uppercase; letter-spacing: 0; }
 .toast { background: var(--label); color: var(--label-ink); border-radius: 8px; font-weight: 700; }
 .banner { background: color-mix(in srgb, var(--accent) 12%, var(--card)); border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
+.gcard .item-t > span { display: block; }
