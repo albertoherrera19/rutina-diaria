@@ -55,6 +55,12 @@ function normalize(s) {
     const m = hb.find((x) => x && x.id === 'lavar-cara');
     if (m && m.name === 'Lavar cara (CeraVe)') m.name = 'Lavar cara (CeraVe) mañana';
   }
+  // migraciones del lote 2B (una sola vez): agua 3300 ml y dormir 23:00 si seguían en los valores viejos
+  if (!fresh && !mig.loteB) {
+    if (Number(out.config.waterGoalMl) === 3000) out.config.waterGoalMl = 3300;
+    if (out.config.sleep.bedFrom === '22:30') out.config.sleep.bedFrom = '23:00';
+  }
+  mig.loteB = true;
   out.config.habits = out.config.habits.map((x) => (x && x.fasting === undefined && x.id === 'hipopresivos' ? { ...x, fasting: true } : x));
   out.config.showMelatonin = out.config.showMelatonin !== false;
   out.config.ui = F.normalizeUi(srcCfg && srcCfg.ui);
@@ -242,29 +248,8 @@ export function waterNextOk(k, mx) {
   for (const e of win) { sum -= e.ml; if (sum < mx) return new Date(e.t + 3600000); }
   return null;
 }
-// Valida el horario: devuelve texto de error o ''.
-export function validateWaterSchedule(s, mx = 500) {
-  const a = toMin(s.start), b = toMin(s.end);
-  if (a == null || b == null) return 'Pon una hora de inicio y de fin válidas.';
-  if (b <= a) return 'La hora de fin debe ser después de la de inicio.';
-  if (!(s.intervalMin >= 15)) return 'Las tomas pueden ser como mínimo cada 15 min.';
-  if (!(s.doseMl > 0)) return 'Pon cuántos ml por toma.';
-  if (s.doseMl * (60 / s.intervalMin) > mx + 1e-9) return `Máximo ${mx} ml por hora: con tomas cada ${s.intervalMin} min, cada toma puede ser de hasta ${Math.floor(mx * s.intervalMin / 60)} ml`;
-  return '';
-}
-// Tomas del día según el horario; la última se recorta para no pasar la meta.
-export function waterSlots(cfg) {
-  const s = cfg.waterSchedule || {}, goal = cfg.waterGoalMl || 3000;
-  const a = toMin(s.start), b = toMin(s.end), step = Math.max(15, Number(s.intervalMin) || 60), dose = Number(s.doseMl) || 0;
-  const slots = []; let cum = 0;
-  if (a == null || b == null || b < a || dose <= 0) return { slots, reach: 0, goal };
-  for (let m = a; m <= b && cum < goal; m += step) {
-    const ml = Math.min(dose, goal - cum); cum += ml;
-    slots.push({ min: m, ml, cum });
-  }
-  return { slots, reach: cum, goal };
-}
-export function waterExpected(goal) { const m = nowMin(); const f = Math.min(1, Math.max(0, (m - 8 * 60) / (14 * 60))); return Math.round(goal * f); }
+// Minutos (del día local) de cada toma real registrada ese día.
+export function waterEntryMins(k) { return (getDay(k).water || []).map((e) => { const d = new Date(e.t); return d.getHours() * 60 + d.getMinutes(); }).sort((a, b) => a - b); }
 
 // ---------- comidas ----------
 export function mealState(k, id) { const m = ((getDay(k).meals || {})[id]) || {}; return { prepared: false, eaten: false, recipe: null, ...m, extras: Array.isArray(m.extras) ? m.extras : [] }; }
@@ -282,7 +267,7 @@ export function dayProgress(k) {
   }
   for (const m of cfg.meals) { if (m.optional) continue; total++; if (mealState(k, m.id).eaten) done++; }
   const sp = SP.suppProgress(cfg, getDay(k)); total += sp.total; done += sp.done;
-  total++; done += Math.min(1, waterTotal(k) / (cfg.waterGoalMl || 3000));
+  total++; done += Math.min(1, waterTotal(k) / (cfg.waterGoalMl || 3300));
   return { pct: total ? Math.round((done / total) * 100) : 0, done, total };
 }
 

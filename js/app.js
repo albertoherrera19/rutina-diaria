@@ -6,6 +6,8 @@ import * as L from './lists.js';
 import * as F from './food.js';
 import * as SP from './supps.js';
 import * as V from './voice.js';
+import * as W from './water.js';
+import * as TH from './theme.js';
 
 // ---------- iconos SVG inline ----------
 const P = {
@@ -76,7 +78,7 @@ const dShort = new Intl.DateTimeFormat('es-PE', { weekday: 'short', day: 'numeri
 const dMon = new Intl.DateTimeFormat('es-PE', { day: 'numeric', month: 'short' });
 const uid = () => 'x' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
-const ui = { tab: 'hoy', date: S.todayKey(), followToday: true, weekAnchor: S.todayKey(), habSub: 'list', waterAll: false, pop: null, toast: '', gymSheet: null, gymOpt: null, drafts: {}, taskDone: false, shopDone: false, gcal: null, orderSheet: null, ing: {}, rform: null, skipOpen: {}, swOpen: null, noClickUntil: 0, vsupp: null };
+const ui = { tab: 'hoy', date: S.todayKey(), followToday: true, weekAnchor: S.todayKey(), habSub: 'list', waterAll: false, pop: null, toast: '', gymSheet: null, gymOpt: null, drafts: {}, taskDone: false, shopDone: false, gcal: null, orderSheet: null, ing: {}, rform: null, skipOpen: {}, swOpen: null, noClickUntil: 0, vsupp: null, wform: null };
 
 function toast(msg) {
   const el = document.createElement('div'); el.className = 'toast'; el.textContent = msg; document.body.appendChild(el);
@@ -101,9 +103,10 @@ function ring(pct) {
 const chk = (on) => `<span class="chk ${on ? 'on' : ''}">${ico('check', 'stroke-width="3"')}</span>`;
 const alertBox = (txt, kind = '', icon = 'alert') => `<div class="alert ${kind}">${ico(icon)}<div>${txt}</div></div>`;
 // Bloque plegable común (config.ui.folded). titleHtml ya viene con HTML; summary se muestra a la derecha si está plegado o no.
-function fold(id, titleHtml, bodyHtml, summary = '') {
+function fold(id, titleHtml, bodyHtml, summary = '', actionsHtml = '') {
   const f = F.isFolded(S.getConfig(), id);
-  return `<div class="fold ${f ? '' : 'open'}"><button class="fold-h" type="button" data-a="fold" data-id="${esc(id)}" aria-expanded="${!f}"><span class="fold-t">${titleHtml}</span><span class="fold-s">${esc(summary)}</span>${ico(f ? 'down' : 'up', 'width="18" height="18"')}</button>${f ? '' : `<div class="fold-b">${bodyHtml}</div>`}</div>`;
+  const hd = `<button class="fold-h" type="button" data-a="fold" data-id="${esc(id)}" aria-expanded="${!f}"><span class="fold-t">${titleHtml}</span><span class="fold-s">${esc(summary)}</span>${ico(f ? 'down' : 'up', 'width="18" height="18"')}</button>`;
+  return `<div class="fold ${f ? '' : 'open'}" data-fold="${esc(id)}">${actionsHtml ? `<div class="fold-hw">${hd}${actionsHtml}</div>` : hd}${f ? '' : `<div class="fold-b">${bodyHtml}</div>`}</div>`;
 }
 
 // ---------- borrador + confirmar (hora/fecha no se guardan hasta tocar ✓) ----------
@@ -150,15 +153,49 @@ function sec(id, name, color, sum, body, fold) {
 function hoyBody(k, day, cfg, isToday) {
   const parts = [sleepSection(k, day, cfg), tasksHoy(k), gymCard(k, day), ...BLOCKS.map((b) => blockSection(b, k)), suppSection(k, day, cfg, isToday), mealsSection(k, cfg), waterSection(k, cfg, isToday)];
   const map = new Map(parts.filter(Boolean).map((x) => [x.id, x.html]));
-  return F.orderedIds(cfg.hoyLayout).map((id) => map.get(id) || '').join('');
+  const ids = F.orderedIds(cfg.hoyLayout).filter((id) => map.has(id));
+  return quickNav(ids, k, day, cfg) + ids.map((id) => map.get(id)).join('');
+}
+// Barra de navegación rápida: un chip por sección visible, en el orden del usuario, con lo que falta.
+function secStat(id, k, day, cfg) {
+  const none = { n: 0, ok: false, text: '' };
+  if (id === 'sueno') { const sl = day.sleep || {}, n = (sl.bed ? 0 : 1) + (sl.wake ? 0 : 1); return { n, ok: n === 0, text: '' }; }
+  if (id === 'tareas') { const n = L.tasksForToday(cfg.tasks, S.todayKey()).filter((t) => !t.doneAt).length; return { n, ok: n === 0, text: '' }; }
+  if (id === 'gimnasio') {
+    const g = day.gym || null; if (g && (g.skipped || g.done)) return { n: 0, ok: true, text: '' };
+    const p = G.dayPlan(genv(), k); if (p.type === 'rest' || !p.target) return { n: 0, ok: true, text: '' };
+    const n = Math.max(0, p.target - p.doneSets); return { n, ok: n === 0, text: '' };
+  }
+  if (id === 'manana' || id === 'tarde' || id === 'noche') {
+    const req = S.habitsForDay(k).filter((h) => h.block === id && !h.optional && !S.fastBlocked(h, k));
+    const n = req.filter((h) => !S.habitIsDone(h, k)).length; return { n, ok: n === 0, text: '' };
+  }
+  if (id === 'comidas') { const n = cfg.meals.filter((m) => !m.optional && !S.mealState(k, m.id).eaten).length; return { n, ok: n === 0, text: '' }; }
+  if (id === 'agua') { const t = S.waterTotal(k), goal = cfg.waterGoalMl || 3300; return { n: 0, ok: t >= goal, text: (t / 1000).toFixed(1).replace('.', ',') + ' L' }; }
+  if (id === 'suplementos') { const p = SP.suppProgress(cfg, day), n = p.total - p.done; return { n, ok: p.total > 0 && n === 0, text: '' }; }
+  return none;
+}
+function quickNav(ids, k, day, cfg) {
+  if (ids.length < 2) return '';
+  const chips = ids.map((id) => {
+    const st = secStat(id, k, day, cfg), tail = st.ok ? `<span class="q-ok">${ico('check', 'stroke-width="3"')}</span>` : (st.text ? `<b>${esc(st.text)}</b>` : (st.n ? `<b>${st.n}</b>` : ''));
+    return `<button class="qchip ${st.ok ? 'ok' : ''}" type="button" data-a="qnav" data-id="${id}">${esc(SEC_NAMES[id] || id)}${tail}</button>`;
+  }).join('');
+  return `<nav class="qnav" id="qnav" aria-label="Ir a una sección">${chips}</nav>`;
+}
+// Scroll suave a una sección de Hoy; si estaba plegada la despliega primero.
+function qnavGo(id) {
+  const l = hoyLayout();
+  if (l.collapsed.includes(id)) S.updateConfig((c) => { c.hoyLayout = F.normalizeLayout(c.hoyLayout); c.hoyLayout.collapsed = c.hoyLayout.collapsed.filter((x) => x !== id); });
+  const el = document.querySelector(`[data-sec="${id}"]`); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 function orderSheetHtml(sel) {
   const l = hoyLayout(), ids = F.orderedIds(l);
   const rows = ids.map((id) => {
     const pinned = l.pinned.includes(id), grp = pinned ? l.pinned : ids.filter((x) => !l.pinned.includes(x)), gi = grp.indexOf(id);
-    return `<div class="li ${id === sel ? 'sel' : ''}"><span class="nm"><b>${esc(SEC_NAMES[id] || id)}</b>${pinned ? '<small>Fijada</small>' : ''}</span><button class="icobtn sec-b ${pinned ? 'on' : ''}" data-a="sec-pin" data-id="${id}" aria-pressed="${pinned}" aria-label="${pinned ? 'Quitar de las fijadas' : 'Fijar arriba'}">${ico('pin')}</button><button class="icobtn" data-a="sec-up" data-id="${id}" ${gi === 0 ? 'disabled' : ''} aria-label="Subir">${ico('up')}</button><button class="icobtn" data-a="sec-down" data-id="${id}" ${gi === grp.length - 1 ? 'disabled' : ''} aria-label="Bajar">${ico('down')}</button></div>`;
+    return `<div class="li ${id === sel ? 'sel' : ''}" data-sid="${id}"><button class="grab" type="button" data-grab="${id}" aria-label="Arrastrar para ordenar">${ico('move')}</button><span class="nm"><b>${esc(SEC_NAMES[id] || id)}</b>${pinned ? '<small>Fijada</small>' : ''}</span><button class="icobtn sec-b ${pinned ? 'on' : ''}" data-a="sec-pin" data-id="${id}" aria-pressed="${pinned}" aria-label="${pinned ? 'Quitar de las fijadas' : 'Fijar arriba'}">${ico('pin')}</button><button class="icobtn" data-a="sec-up" data-id="${id}" ${gi === 0 ? 'disabled' : ''} aria-label="Subir">${ico('up')}</button><button class="icobtn" data-a="sec-down" data-id="${id}" ${gi === grp.length - 1 ? 'disabled' : ''} aria-label="Bajar">${ico('down')}</button></div>`;
   }).join('');
-  return `<h2>Ordenar secciones</h2><p class="muted small" style="margin:-8px 0 10px">Las fijadas (máx. ${F.MAX_PINNED}) siempre van arriba.</p><div class="stack">${rows}</div><div class="btns"><button class="btn pri" data-a="close" style="flex:1">Listo</button></div>`;
+  return `<h2>Ordenar secciones</h2><p class="muted small" style="margin:-8px 0 10px">Arrastra el asa para ordenar, o usa las flechas. Las fijadas (máx. ${F.MAX_PINNED}) siempre van arriba.</p><div class="stack">${rows}</div><div class="btns"><button class="btn pri" data-a="close" style="flex:1">Listo</button></div>`;
 }
 function orderSheet(sel) { openSheet(orderSheetHtml(sel || '')); ui.orderSheet = sel || ''; }
 function secPin(id) {
@@ -368,71 +405,84 @@ function cafOtherSheet() {
 }
 
 function waterSection(k, cfg, isToday) {
-  const total = S.waterTotal(k), goal = cfg.waterGoalMl || 3000;
+  const total = S.waterTotal(k), goal = cfg.waterGoalMl || 3300;
   const entries = S.getDay(k).water || [];
-  const mx = cfg.waterMaxPerHourMl || 500;
-  let alerts = '';
+  const mx = cfg.waterMaxPerHourMl || 500, sch = cfg.waterSchedule || {}, dose = Number(sch.doseMl) || 500;
+  let alerts = '', plan = '';
+  const mins = S.waterEntryMins(k);
+  const done = mins.map((m, i) => `<div class="wslot done"><span class="wslot-t">${W.fmt(m)}</span><span class="wslot-ml">${fmtN((entries.slice().sort((a, b) => new Date(a.t) - new Date(b.t))[i] || {}).ml || 0)} ml</span><span class="wslot-s">Hecha</span></div>`);
+  const open = ui.waterAll;
   if (isToday) {
     const lastH = S.waterLastHour(k);
     if (lastH > mx) {
       const ok = S.waterNextOk(k, mx);
       alerts += alertBox(`<b>¡Ojo! Llevas ${fmtN(lastH)} ml en la última hora</b> (el máximo es ${fmtN(mx)} ml). Riesgo de hiponatremia: para de tomar agua por ahora.${ok ? ` Podrás volver a tomar desde las <b>${S.fmtMin(ok.getHours() * 60 + ok.getMinutes())}</b>.` : ''}`, 'bad');
     }
-    const exp = S.waterExpected(goal), h = new Date().getHours();
-    if (h >= 10 && h < 23 && total < exp - 500 && total < goal) alerts += alertBox(`Vas atrasado con el agua: a esta hora deberías llevar unos <b>${fmtN(exp)} ml</b> y llevas ${fmtN(total)}. Toma de a poco, sin apuro.`);
+    const nowM = S.nowMin(), gap = W.minGap(dose, mx);
+    const takeBtn = (ml) => `<button class="btn blue wslot-btn" data-a="water" data-v="${ml}">Tomar ${fmtN(ml)} ml</button>`;
+    if (sch.mode === 'manual') {
+      const rows = W.planManual({ times: sch.times, dose, mx, nowMin: nowM, entriesMin: mins });
+      const LBL = { done: 'Hecha', now: 'Ahora', late: 'Atrasada', pend: 'Pendiente' };
+      const nx = rows.find((r) => r.state === 'now' || r.state === 'late' || r.state === 'pend');
+      const rowHtml = (r) => `<div class="wslot ${r.state} ${r === nx && r.state !== 'pend' ? 'cur' : ''}"><span class="wslot-t">${W.fmt(r.min)}</span><span class="wslot-ml">${fmtN(r.ml)} ml</span><span class="wslot-s">${LBL[r.state]}</span>${r === nx && r.state !== 'pend' ? takeBtn(r.ml) : ''}</div>`;
+      const shown = open ? rows.map(rowHtml).join('') : (nx ? rowHtml(nx) : `<div class="wslot done"><span class="wslot-s">${rows.length ? 'Ya pasaron todas tus horas de hoy' : 'Aún no pusiste tus horas'}</span></div>`);
+      plan = `<div class="wsched"><div class="wsched-h"><span>${nx ? `Próxima toma: ${W.fmt(nx.min)}` : 'Tus horas de agua'}</span>${rows.length ? `<button class="btn ghost wlink" data-a="water-all">${open ? 'Ocultar' : 'Ver todas'} (${rows.length})</button>` : ''}</div><div class="wslots">${shown}</div></div>`;
+    } else {
+      const last = mins.length ? mins[mins.length - 1] : null;
+      const p = W.planAuto({ goal, takenMl: total, lastMin: last, nowMin: nowM, bedFrom: cfg.sleep.bedFrom, stopBefore: sch.stopBeforeBedMin, dose, mx });
+      const stopH = Math.round((Number(sch.stopBeforeBedMin) || 180) / 60);
+      let note = '';
+      if (p.status === 'done') note = alertBox('Ya llegaste a tu meta de agua de hoy.', 'ok', 'check');
+      else if (p.status === 'late') note = alertBox(`Faltan menos de ${stopH} h para dormir: mejor ya no tomes agua.${p.missing ? ` Te faltaron ~${fmtN(Math.round(p.missing / 50) * 50)} ml; mañana será otro día.` : ''}`, '', 'info');
+      else if (p.status === 'short') note = alertBox(`Te faltarán ~<b>${fmtN(Math.max(50, Math.round(p.missing / 50) * 50))} ml</b>. No lo fuerces en la noche.`);
+      const slotRow = (s, i) => { const cur = i === 0 && s.min <= nowM + 5; return `<div class="wslot ${cur ? 'now cur' : 'pend'}"><span class="wslot-t">${W.fmt(s.min)}</span><span class="wslot-ml">${fmtN(s.ml)} ml</span><span class="wslot-s">${cur ? 'Ahora' : 'Pendiente'}</span>${cur ? takeBtn(s.ml) : ''}</div>`; };
+      const rest = p.slots;
+      const shown = open ? done.join('') + rest.map(slotRow).join('') : (rest.length ? slotRow(rest[0], 0) : '');
+      const head = rest.length ? `Próxima toma: ${W.fmt(rest[0].min)}` : 'Tomas de hoy';
+      plan = `${note ? `<div style="margin-top:10px">${note}</div>` : ''}${rest.length || done.length ? `<div class="wsched"><div class="wsched-h"><span>${head}</span><button class="btn ghost wlink" data-a="water-all">${open ? 'Ocultar' : 'Ver todas'} (${done.length + rest.length})</button></div>${shown ? `<div class="wslots">${shown}</div>` : ''}<p class="tiny" style="margin-top:8px">Cada toma de ${fmtN(dose)} ml va separada por al menos ${gap} min. La última, ${stopH} h antes de dormir (${W.fmt(p.limit)}).</p></div>` : ''}`;
+    }
+  } else if (done.length) {
+    plan = `<div class="wsched"><div class="wsched-h"><span>Tomas de ese día</span></div><div class="wslots">${done.join('')}</div></div>`;
   }
-  // horario: asignar lo registrado (acumulado) a las tomas en orden
-  const { slots, reach } = S.waterSlots(cfg);
-  const nowM = S.nowMin();
-  let curIdx = -1;
-  const st = slots.map((sl, i) => {
-    if (total >= sl.cum) return 'done';
-    if (!isToday) return 'pend';
-    if (sl.min <= nowM) { if (curIdx < 0) { curIdx = i; return nowM < sl.min + (cfg.waterSchedule.intervalMin || 60) ? 'now' : 'late'; } return 'late'; }
-    return 'pend';
-  });
-  const LBL = { done: 'Hecha', now: 'Ahora', late: 'Atrasada', pend: 'Pendiente' };
-  const nextIdx = curIdx >= 0 ? curIdx : st.indexOf('pend');
-  const open = ui.waterAll;
-  const rowHtml = (sl, i) => {
-    const cur = i === curIdx;
-    const btn = cur ? `<button class="btn blue wslot-btn" data-a="water" data-v="${sl.ml}">Tomar ${fmtN(sl.ml)} ml</button>` : '';
-    return `<div class="wslot ${st[i]} ${cur ? 'cur' : ''}"><span class="wslot-t">${S.fmtMin(sl.min)}</span><span class="wslot-ml">${fmtN(sl.ml)} ml</span><span class="wslot-s">${LBL[st[i]]}</span>${open ? `<button class="icobtn wbell" data-a="gcal-water" data-min="${sl.min}" data-ml="${sl.ml}" aria-label="Recordatorio en Google Calendar">${ico('bell')}</button>` : ''}${btn}</div>`;
-  };
-  let list = '';
-  if (slots.length) {
-    const shown = open ? slots.map((sl, i) => rowHtml(sl, i)).join('') : (nextIdx >= 0 ? rowHtml(slots[nextIdx], nextIdx) : `<div class="wslot done"><span class="wslot-s">Ya cumpliste todas las tomas de hoy</span></div>`);
-    const short = reach < goal ? `<p class="tiny" style="margin-top:8px">Con este horario llegas a <b>${fmtN(reach)} ml</b> de ${fmtN(goal)}.</p>` : '';
-    list = `<div class="wsched"><div class="wsched-h"><span>Tomas de hoy</span><button class="btn ghost wlink" data-a="water-all">${open ? 'Ocultar' : 'Ver todas'} (${slots.length})</button></div><div class="wslots">${shown}</div>${short}</div>`;
-  }
-  return sec('agua', 'Agua', 'var(--tarde)', `${fmtN(total)} / ${fmtN(goal)} ml`, `${alerts}<div class="card" style="${alerts ? 'margin-top:8px' : ''}"><div class="row"><div class="grow"><div class="water-big">${fmtN(total)} <span class="muted small" style="font-weight:600">/ ${fmtN(goal)} ml</span></div></div></div><div class="bar" style="--c:var(--tarde);margin-top:10px"><i style="width:${Math.min(100, (total / goal) * 100)}%"></i></div><p class="water-rule">${ico('alert', 'width="16" height="16"')}No tomes más de ${fmtN(mx)} ml en 1 hora</p>${list}<div class="btns"><button class="btn blue" data-a="water" data-v="250">+250</button><button class="btn blue" data-a="water" data-v="500">+500</button><button class="btn blue" data-a="water-custom">Otro</button><button class="btn" data-a="water-undo" ${entries.length ? '' : 'disabled style="opacity:.4"'} aria-label="Deshacer último">${ico('undo')}</button></div><div class="btns" style="margin-top:8px"><button class="btn ghost block" data-a="water-sched">${ico('edit')}Editar horario</button></div></div>`);
+  return sec('agua', 'Agua', 'var(--tarde)', `${fmtN(total)} / ${fmtN(goal)} ml`, `${alerts}<div class="card" style="${alerts ? 'margin-top:8px' : ''}"><div class="row"><div class="grow"><div class="water-big">${fmtN(total)} <span class="muted small" style="font-weight:600">/ ${fmtN(goal)} ml</span></div></div></div><div class="bar" style="--c:var(--tarde);margin-top:10px"><i style="width:${Math.min(100, (total / goal) * 100)}%"></i></div><p class="water-rule">${ico('alert', 'width="16" height="16"')}No tomes más de ${fmtN(mx)} ml en 1 hora</p>${plan}<div class="btns"><button class="btn blue" data-a="water" data-v="250">+250</button><button class="btn blue" data-a="water" data-v="500">+500</button><button class="btn blue" data-a="water-custom">Otro</button><button class="btn" data-a="water-undo" ${entries.length ? '' : 'disabled style="opacity:.4"'} aria-label="Deshacer último">${ico('undo')}</button></div><div class="btns" style="margin-top:8px"><button class="btn ghost block" data-a="water-sched">${ico('edit')}Meta y horario</button></div></div>`);
 }
 
-function schedPreview(f) {
-  const cfg = S.getConfig(), mx = cfg.waterMaxPerHourMl || 500;
-  const sch = { start: f.start.value, end: f.end.value, intervalMin: Math.round(Number(f.intervalMin.value)), doseMl: Math.round(Number(f.doseMl.value)) };
-  const err = S.validateWaterSchedule(sch, mx);
-  const box = f.querySelector('#schedPrev'), btn = f.querySelector('[type=submit]');
-  if (err) { box.innerHTML = alertBox(esc(err), 'bad'); btn.disabled = true; btn.style.opacity = '.4'; return null; }
-  btn.disabled = false; btn.style.opacity = '';
-  const { slots, reach, goal } = S.waterSlots({ ...cfg, waterSchedule: sch });
-  const chips = slots.map((s) => `<span class="tag">${S.fmtMin(s.min)} · ${fmtN(s.ml)}</span>`).join(' ');
-  box.innerHTML = `<div class="small muted" style="margin-bottom:6px">${slots.length} tomas · ${reach >= goal ? `llegas a la meta de ${fmtN(goal)} ml` : `con este horario llegas a <b>${fmtN(reach)} ml</b> de ${fmtN(goal)}`}</div><div class="wchips">${chips}</div>`;
-  return sch;
+// Hoja "Meta y horario de agua". ui.wform guarda lo que se va escribiendo mientras se añaden o quitan horas.
+function waterPlanHtml() {
+  const f = ui.wform, cfg = S.getConfig(), mx = cfg.waterMaxPerHourMl || 500, gap = W.minGap(f.dose, mx);
+  const times = f.times.map((t) => `<span class="tag wt">${t}<button class="icobtn" type="button" data-a="wt-del" data-t="${t}" aria-label="Quitar ${t}">${ico('x', 'width="14" height="14"')}</button></span>`).join('');
+  const manual = f.mode === 'manual' ? `<div class="fld"><span>Tus horas (mínimo ${gap} min entre una y otra)</span><div class="wchips" style="margin:6px 0">${times || '<span class="muted small">Aún no hay horas.</span>'}</div><div class="row" style="gap:8px"><input class="inp" id="wtNew" type="time" style="flex:1" aria-label="Nueva hora"><button class="btn" type="button" data-a="wt-add">${ico('plus')}Añadir</button></div></div>` : `<p class="tiny">Automático: la app reparte lo que falta desde la última toma, con ${gap} min de separación mínima, hasta ${Math.round((Number(cfg.waterSchedule.stopBeforeBedMin) || 180) / 60)} h antes de tu hora de dormir (${esc(cfg.sleep.bedFrom)}).</p>`;
+  return `<h2>Meta y horario de agua</h2><form id="schedForm"><div class="time-grid"><label class="fld"><span>Meta del día (ml)</span><input class="inp" name="goal" type="number" inputmode="numeric" min="500" step="50" required value="${esc(f.goal)}"></label><label class="fld"><span>ml por toma</span><input class="inp" name="dose" type="number" inputmode="numeric" min="50" max="${mx}" step="50" required value="${esc(f.dose)}"></label></div><label class="fld"><span>Cómo se arman las tomas</span><select class="inp" name="mode" data-c="wmode"><option value="auto" ${f.mode === 'auto' ? 'selected' : ''}>Automático (se adapta a lo que vas tomando)</option><option value="manual" ${f.mode === 'manual' ? 'selected' : ''}>Mis horas</option></select></label>${manual}${f.err ? `<div style="margin-top:8px">${alertBox(esc(f.err), 'bad')}</div>` : ''}<p class="tiny" style="margin-top:8px">No tomes más de ${fmtN(mx)} ml en 1 hora.</p><div class="btns"><button class="btn pri" type="submit" style="flex:1">Guardar</button><button class="btn" type="button" data-a="close">Cancelar</button></div></form>`;
+}
+function waterFormSync() {
+  const f = $('#schedForm'); if (!f || !ui.wform) return;
+  ui.wform.goal = Math.round(Number(f.goal.value)) || ui.wform.goal;
+  ui.wform.dose = Math.round(Number(f.dose.value)) || ui.wform.dose;
+  ui.wform.mode = f.mode.value;
 }
 function schedSheet() {
-  const s = S.getConfig().waterSchedule;
-  openSheet(`<h2>Horario de agua</h2><form id="schedForm"><div class="time-grid"><label class="fld"><span>Inicio</span><input class="inp" name="start" type="time" required value="${esc(s.start)}"></label><label class="fld"><span>Fin</span><input class="inp" name="end" type="time" required value="${esc(s.end)}"></label><label class="fld"><span>Intervalo (min)</span><input class="inp" name="intervalMin" type="number" inputmode="numeric" min="15" step="5" required value="${esc(s.intervalMin)}"></label><label class="fld"><span>ml por toma</span><input class="inp" name="doseMl" type="number" inputmode="numeric" min="50" step="50" required value="${esc(s.doseMl)}"></label></div><p class="tiny">No tomes más de ${fmtN(S.getConfig().waterMaxPerHourMl || 500)} ml en 1 hora.</p><div id="schedPrev"></div><div class="btns"><button class="btn pri" type="submit" style="flex:1">Guardar</button><button class="btn" type="button" data-a="close">Cancelar</button></div></form>`);
-  schedPreview($('#schedForm'));
+  const cfg = S.getConfig(), s = cfg.waterSchedule;
+  ui.wform = { goal: cfg.waterGoalMl || 3300, dose: Number(s.doseMl) || 500, mode: s.mode === 'manual' ? 'manual' : 'auto', times: W.sortTimes(s.times), err: '' };
+  openSheet(waterPlanHtml());
+}
+function schedSave() {
+  waterFormSync(); const f = ui.wform, mx = S.getConfig().waterMaxPerHourMl || 500;
+  if (f.dose > mx) { f.err = `Cada toma puede ser de hasta ${fmtN(mx)} ml (máximo por hora).`; setSheet(waterPlanHtml()); return; }
+  if (f.mode === 'manual') {
+    const err = W.validateTimes(f.times, W.minGap(f.dose, mx));
+    if (err) { f.err = err; setSheet(waterPlanHtml()); return; }
+  }
+  S.updateConfig((c) => { c.waterGoalMl = f.goal; c.waterSchedule = { ...c.waterSchedule, mode: f.mode, doseMl: f.dose, times: f.times }; });
+  closeSheet(); toast('Agua guardada.');
 }
 
 // ---------- GIMNASIO ----------
 const genv = () => ({ gym: S.getConfig().gym, getDay: S.getDay, addDays: S.addDays, weekStart: S.weekStart, dow: S.dow, sleepMinutes: S.sleepMinutes, fmtDur: S.fmtDur });
-const newGym = () => ({ type: null, skipped: false, alloc: {}, military: null, extras: {}, subs: {}, sets: {}, done: false });
+const newGym = () => ({ type: null, skipped: false, alloc: {}, military: null, extras: {}, subs: {}, sets: {}, warm: {}, done: false });
 // Dentro de S.updateDay: asegura la estructura del día de gym (tolera días viejos).
 function gx(d) {
   const g = d.gym = d.gym || newGym();
-  g.alloc = g.alloc || {}; g.extras = g.extras || {}; g.subs = g.subs || {}; g.sets = g.sets || {};
+  g.alloc = g.alloc || {}; g.extras = g.extras || {}; g.subs = g.subs || {}; g.sets = g.sets || {}; g.warm = g.warm || {};
   if (g.military === undefined) g.military = null;
   return g;
 }
@@ -447,6 +497,8 @@ function gxFreeze(d, k) {
   }
   return g;
 }
+const XGROUPS = Object.values(G.EXTRA_GROUP);
+const EXTRA_TITLE = { abs: 'Abdomen', forearm: 'Antebrazo', 'calf-extra': 'Pantorrilla extra' };
 const GROUPS = { upper: 'Upper', lower: 'Lower', abs: 'Abs', forearm: 'Antebrazo', 'calf-extra': 'Pantorrilla extra' };
 function relDay(k) {
   const n = Math.round((S.parseKey(S.todayKey()) - S.parseKey(k)) / 86400000);
@@ -466,6 +518,12 @@ function gymCard(k, day) {
   const gcaf = t === 'upper' || t === 'lower'
     ? [['c-volt', '+ Volt'], ['c-pre', '+ Pre-entreno']].filter(([i]) => SP.drinkById(S.getConfig(), i)).map(([i, l]) => `<button class="chip add" data-a="caf-add" data-id="${i}">${l}</button>`).join('') : '';
   return sec('gimnasio', 'Gimnasio', 'var(--ok)', gsum, `<button class="card gcard ${g && g.done ? 'ok' : ''}" data-tab="gym" style="--c:var(--ok)"><span class="item-ico">${ico('dumbbell')}</span><span class="item-t"><span class="item-name">${G.TYPE_NAME[t] || 'Gimnasio'}${g && g.done ? ' · terminada' : ''}</span><span class="item-sub">${esc(sub)}</span></span>${ico('right')}</button>${plan.target ? `<div class="bar" style="--c:var(--ok);margin-top:6px"><i style="width:${pct}%"></i></div>` : ''}<div class="chips">${gcaf}<button class="chip add" data-a="gym-skip">No voy hoy</button></div>`);
+}
+
+// Tarjeta de un ejercicio (principal u opcional): series hechas y check de calentamiento.
+function gxCardHtml(it, g) {
+  const full = it.done >= it.target, warmed = !!(g && g.warm && g.warm[it.ex.id]);
+  return `<button class="card gx ${full ? 'full' : ''}" data-a="gym-ex" data-id="${esc(it.ex.id)}"><span class="gx-t"><span class="item-name">${esc(it.active.name)}</span><span class="gx-p">${esc(it.active.part)}${it.active.sub ? ' · sustituto' : ''}</span><span class="gx-m">${it.target} ${it.target === 1 ? 'serie' : 'series'}${it.warm ? ' + calentamiento' : ''} · Descanso ${esc(G.fmtRest(it.ex.rest))}${it.ex.straps ? ' · straps' : ''}</span>${warmed ? `<span class="gx-w">${ico('check', 'stroke-width="3"')}Calentó</span>` : ''}</span><span class="gx-n">${it.done}/${it.target}</span></button>`;
 }
 
 function rotCard(title, r) {
@@ -494,29 +552,33 @@ function viewGym() {
     }
     if (plan.rots.back && plan.rots.back.parts.length) blocks += rotCard('Espalda', plan.rots.back);
     if (plan.rots.biceps && plan.rots.biceps.parts.length) blocks += rotCard('Bíceps', plan.rots.biceps);
-    blocks = `<section class="sec"><div class="sec-h">Rotación de la semana</div><div class="stack">${blocks}</div></section>`;
+    blocks = `<section class="sec">${fold('gym-rot', 'Rotación de la semana', `<div class="stack">${blocks}</div>`, [plan.rots.back, plan.rots.biceps].filter(Boolean).map((r) => `${r.total} ${r.key === 'back' ? 'espalda' : 'bíceps'}`).join(' · '))}</section>`;
   }
   let list = '';
-  if (!plan.items.length) {
-    list = `<section class="sec"><div class="card muted">${type === 'rest' ? 'Día de descanso. A recuperar.' : 'No hay ejercicios para este día. Activa algún opcional abajo.'}</div></section>`;
+  const mainItems = plan.items.filter((it) => !XGROUPS.includes(it.ex.group));
+  if (type === 'rest') {
+    list = '<section class="sec"><div class="card muted">Día de descanso. A recuperar.</div></section>';
+  } else if (!mainItems.length && type !== 'opt') {
+    list = '<section class="sec"><div class="card muted">No hay ejercicios para este día. Activa algún opcional abajo.</div></section>';
   } else {
-    let cur = null, buf = '';
-    const flush = () => { if (cur !== null) list += `<section class="sec"><div class="sec-h">${esc(cur)}</div><div class="stack">${buf}</div></section>`; buf = ''; };
-    for (const it of plan.items) {
-      const mu = it.ex.muscle || 'Otros';
-      if (mu !== cur) { flush(); cur = mu; }
-      const full = it.done >= it.target;
-      buf += `<button class="card gx ${full ? 'full' : ''}" data-a="gym-ex" data-id="${esc(it.ex.id)}"><span class="gx-t"><span class="item-name">${esc(it.active.name)}</span><span class="gx-p">${esc(it.active.part)}${it.active.sub ? ' · sustituto' : ''}</span><span class="gx-m">${it.target} ${it.target === 1 ? 'serie' : 'series'}${it.warm ? ' + calentamiento' : ''} · Descanso ${esc(G.fmtRest(it.ex.rest))}${it.ex.straps ? ' · straps' : ''}</span></span><span class="gx-n">${it.done}/${it.target}</span></button>`;
+    const byMu = new Map();
+    for (const it of mainItems) { const mu = it.ex.muscle || 'Otros'; if (!byMu.has(mu)) byMu.set(mu, []); byMu.get(mu).push(it); }
+    for (const [mu, its] of byMu) {
+      const dn = its.reduce((n, it) => n + Math.min(it.done, it.target), 0), tg = its.reduce((n, it) => n + it.target, 0);
+      list += `<section class="sec">${fold('gym-m-' + mu, esc(mu), `<div class="stack">${its.map((it) => gxCardHtml(it, g)).join('')}</div>`, `${dn}/${tg} series`, `<button class="fold-act" type="button" data-a="gym-edit-grp" data-mu="${esc(mu)}">Editar</button>`)}</section>`;
     }
-    flush();
   }
   let opt = '';
   if (type !== 'rest') {
     const open = ui.gymOpt == null ? type === 'opt' : ui.gymOpt;
     const OI = { abs: 'bolt', forearm: 'dumbbell', calfExtra: 'walk' };
     const rows = open ? Object.keys(G.EXTRA_GROUP).map((f) => {
-      const c = G.extraCounter(env, k, f, g), on = plan.extras[f];
-      return `<button class="item gopt ${on ? 'on' : ''}" style="--c:var(--ok)" data-a="gym-extra" data-v="${f}" aria-pressed="${on}"><span class="item-ico">${ico(OI[f])}</span><span class="item-t"><span class="item-name">${esc(G.EXTRA_NAME[f])}</span><span class="item-sub">${esc(c.text)}</span>${c.warn ? `<span class="item-sub" style="color:var(--warn)">${esc(c.warn)}</span>` : ''}</span>${chk(on)}</button>`;
+      const grp = G.EXTRA_GROUP[f], c = G.extraCounter(env, k, f, g), on = plan.extras[f];
+      const its = (env.gym.exercises || []).filter((e) => e.group === grp && !e.archived).map((ex) => plan.items.find((i) => i.ex.id === ex.id) || { ex, active: G.activeOf(ex, g), target: ex.sets, done: G.workRows(((g && g.sets) || {})[G.activeOf(ex, g).key]).length, warm: !!ex.warmup });
+      const tog = `<button class="item gopt ${on ? 'on' : ''}" style="--c:var(--ok)" data-a="gym-extra" data-v="${f}" aria-pressed="${on}"><span class="item-ico">${ico(OI[f])}</span><span class="item-t"><span class="item-name">Hoy: ${on ? 'sí' : 'no'}</span><span class="item-sub">${esc(c.text)}</span>${c.warn ? `<span class="item-sub" style="color:var(--warn)">${esc(c.warn)}</span>` : ''}</span>${chk(on)}</button>`;
+      const cards = its.length ? `<div class="stack" style="margin-top:8px">${its.map((it) => gxCardHtml(it, g)).join('')}</div>` : '<p class="tiny" style="margin-top:8px">Aún no hay ejercicios aquí. Toca Editar para añadir.</p>';
+      const dn = its.reduce((n, it) => n + Math.min(it.done, it.target), 0), tg = its.reduce((n, it) => n + it.target, 0);
+      return fold('gym-x-' + f, esc(G.EXTRA_NAME[f]), tog + cards, `${c.count}/${c.min === c.max ? c.min : c.min + '–' + c.max}${tg ? ' · ' + dn + '/' + tg + ' series' : ''}`, `<button class="fold-act" type="button" data-a="gym-edit-grp" data-grp="${grp}">Editar</button>`);
     }).join('') : '';
     opt = `<section class="sec"><button class="sec-h gtoggle" data-a="gym-opt" aria-expanded="${open}">Opcionales<span class="sp"></span>${ico(open ? 'up' : 'down', 'width="18" height="18"')}</button>${open ? `<div class="stack">${rows}</div>` : ''}</section>`;
   }
@@ -549,8 +611,9 @@ function gymExHtml(exId) {
     return `<div class="gset ${r.warm ? 'warm' : ''}"><span class="gs-l">${lbl}</span><input class="inp" type="text" inputmode="decimal" autocomplete="off" data-c="gset" data-f="w" data-i="${i}" value="${esc(G.fmtW(r.w))}" placeholder="Peso" aria-label="Peso ${lbl}"><button class="gs-u" data-a="gset-unit" ${active.kgOnly ? 'disabled' : ''} aria-label="Cambiar unidad">${esc(r.unit || 'kg')}</button><input class="inp" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" data-c="gset" data-f="reps" data-i="${i}" value="${esc(r.reps == null ? '' : r.reps)}" placeholder="Reps" aria-label="Reps ${lbl}"><button class="icobtn" data-a="gset-del" data-i="${i}" aria-label="Quitar fila">${ico('minus')}</button></div>`;
   }).join('');
   const work = rows.filter((r) => !r.warm), strapsOn = work.length > 0 && work.every((r) => r.straps);
-  const curUnit = (rows[0] && rows[0].unit) || 'kg';
+  const curUnit = (rows[0] && rows[0].unit) || 'kg', warmed = !!(g && g.warm && g.warm[ex.id]);
   return `<h2>${esc(active.name)}</h2><p class="muted small" style="margin:-8px 0 4px">${esc(active.part)}${active.sub ? ' · sustituto de ' + esc(ex.name) : ''}</p><p class="small" style="margin-bottom:10px">Rango ${ex.repMin}–${ex.repMax} reps · Descanso ${esc(G.fmtRest(ex.rest))}${ex.warmup ? ' · con calentamiento' : ''}</p>
+  <button class="item gwarm ${warmed ? 'done' : ''}" style="--c:var(--ok);margin-bottom:10px" data-a="gym-warm" data-id="${esc(ex.id)}" aria-pressed="${warmed}"><span class="item-t"><span class="item-name">¿Hiciste calentamiento?</span></span>${chk(warmed)}</button>
   <div id="gymLive" class="stack">${gymLiveInner(exId)}</div>
   <div class="gsets">${rowsHtml}</div>
   <div class="btns"><button class="btn" data-a="gset-add">${ico('plus')}Serie</button>${active.kgOnly ? '' : `<button class="btn" data-a="gset-unit">Cambiar a ${curUnit === 'kg' ? 'lb' : 'kg'}</button>`}${ex.straps ? `<button class="btn ${strapsOn ? 'pri' : ''}" data-a="gset-straps" aria-pressed="${strapsOn}">Straps</button>` : ''}<button class="btn" data-a="gym-switch">Switch</button></div>
@@ -622,11 +685,18 @@ function gymSettings(cfg) {
     const hasPrev = (i) => exs.slice(0, i).some((x) => x.group === grp), hasNext = (i) => exs.slice(i + 1).some((x) => x.group === grp);
     return `<div class="sec-h" style="margin-top:14px">${GROUPS[grp]}</div>` + items.map(({ e, i }) => `<div class="li ${e.archived ? 'arch' : ''}"><button class="nm" data-a="edit-gex" data-id="${esc(e.id)}"><b>${esc(e.name)}</b><small>${esc(e.muscle || '')} · ${e.sets} series · ${e.repMin}–${e.repMax} reps · ${esc(G.fmtRest(e.rest))}${e.archived ? ' · archivado' : ''}</small></button><button class="icobtn" data-a="gex-up" data-i="${i}" ${hasPrev(i) ? '' : 'disabled'} aria-label="Subir">${ico('up')}</button><button class="icobtn" data-a="gex-down" data-i="${i}" ${hasNext(i) ? '' : 'disabled'} aria-label="Bajar">${ico('down')}</button></div>`).join('');
   }).join('');
-  return `<section class="sec"><div class="sec-h"><span class="dot" style="--c:var(--ok)"></span>Gimnasio</div><div class="card"><div class="small muted" style="margin-bottom:8px">Plan semanal</div><div class="time-grid">${plan}</div></div><div class="card" style="margin-top:10px"><div class="small muted">Ejercicios</div>${lists}<div class="btns"><button class="btn" data-a="add-gex">${ico('plus')}Nuevo ejercicio</button></div><p class="tiny" style="margin-top:10px">Pendiente: manda fotos de las máquinas para identificarlas.</p></div></section>`;
+  return `<section class="sec">${fold('aj-gym', '<span class="dot" style="--c:var(--ok)"></span>Gimnasio', `<div class="card"><div class="small muted" style="margin-bottom:8px">Plan semanal</div><div class="time-grid">${plan}</div></div><div class="card" style="margin-top:10px"><div class="small muted">Ejercicios</div>${lists}<div class="btns"><button class="btn" data-a="add-gex">${ico('plus')}Nuevo ejercicio</button></div><p class="tiny" style="margin-top:10px">Pendiente: manda fotos de las máquinas para identificarlas.</p></div>`)}</section>`;
 }
-function gexSheet(id) {
+// Lista de ejercicios de un músculo (mu) o de un grupo opcional (grp) para añadir / quitar / editar. Reusa gexSheet de Ajustes.
+function gymGrpSheet(mu, grp) {
+  const exs = S.getConfig().gym.exercises, list = exs.filter((e) => (mu ? (e.muscle || 'Otros') === mu : e.group === grp));
+  const title = mu || EXTRA_TITLE[grp] || grp;
+  const rows = list.map((e) => `<div class="li ${e.archived ? 'arch' : ''}"><button class="nm" data-a="edit-gex" data-id="${esc(e.id)}"><b>${esc(e.name)}</b><small>${e.sets} series · ${e.repMin}–${e.repMax} reps · ${esc(G.fmtRest(e.rest))}${e.archived ? ' · archivado' : ''}</small></button><button class="icobtn" data-a="edit-gex" data-id="${esc(e.id)}" aria-label="Editar">${ico('edit')}</button></div>`).join('');
+  openSheet(`<h2>Ejercicios: ${esc(title)}</h2><div class="stack">${rows || '<p class="muted small">Aún no hay ejercicios.</p>'}</div><div class="btns"><button class="btn" data-a="add-gex-in" data-mu="${esc(mu || '')}" data-grp="${esc(grp || '')}">${ico('plus')}Nuevo ejercicio</button><button class="btn pri" data-a="close">Listo</button></div>`);
+}
+function gexSheet(id, preset) {
   const gc = S.getConfig().gym;
-  const e = id ? gc.exercises.find((x) => x.id === id) : { id: '', name: '', muscle: '', part: '', group: 'upper', sets: 2, warmup: false, rest: 180, repMin: 4, repMax: 8, unit: 'kg', straps: false, kgOnly: false, archived: false };
+  const e = id ? gc.exercises.find((x) => x.id === id) : { id: '', name: '', muscle: (preset && preset.muscle) || '', part: '', group: (preset && preset.group) || 'upper', sets: 2, warmup: false, rest: 180, repMin: 4, repMax: 8, unit: 'kg', straps: false, kgOnly: false, archived: false };
   if (!e) return;
   const num = (l, n, v, st = 1, mode = 'numeric') => `<label class="fld"><span>${l}</span><input class="inp" name="${n}" type="number" inputmode="${mode}" min="0" step="${st}" value="${esc(v)}"></label>`;
   openSheet(`<h2>${id ? 'Editar ejercicio' : 'Nuevo ejercicio'}</h2><form id="gexForm" data-id="${esc(id || '')}">
@@ -934,6 +1004,11 @@ function viewTodo() {
 }
 
 // ---------- vista AJUSTES ----------
+function themeHtml(cfg) {
+  const cur = TH.themeById(cfg.ui && cfg.ui.theme).id;
+  const sw = TH.THEMES.map((t) => { const v = TH.vars(t.id); return `<button class="swatch ${t.id === cur ? 'on' : ''}" type="button" data-a="theme-set" data-id="${t.id}" aria-pressed="${t.id === cur}" style="--sw:${t.accent};--sw2:${t.accent2};--swi:${v['--accent-ink']}"><i>${t.id === cur ? ico('check', 'stroke-width="3"') : ''}</i><span>${esc(t.name)}</span></button>`; }).join('');
+  return `<div class="card"><div class="swatches">${sw}</div><p class="tiny" style="margin-top:10px">Cambia el color de la cabecera y de los botones. El fondo sigue oscuro. El texto sobre el color se elige solo (negro o blanco) para que se lea bien.</p></div>`;
+}
 function viewAjustes() {
   const cfg = S.getConfig(), info = sync.getSyncInfo();
   const stTxt = !info.configured ? 'Modo solo local (sin sincronizar).' : info.status === 'busy' ? 'Sincronizando…' : info.lastError ? `Error: ${info.lastError}` : info.lastOk ? `Última sincronización: ${new Date(info.lastOk).toLocaleString('es-PE')}` : 'Conectado, aún sin sincronizar.';
@@ -941,11 +1016,12 @@ function viewAjustes() {
   const num = (label, id, val, step = 1) => `<label class="fld"><span>${label}</span><input class="inp" type="number" inputmode="numeric" min="0" step="${step}" data-c="cfg" data-f="${id}" value="${esc(val)}"></label>`;
   const tm = (label, id, val) => dfield(label, 'time', 'cfg|' + id, val);
   return `<header class="hdr"><div class="hdr-text"><div class="hdr-eyebrow">Configuración</div><h1 class="hdr-title">Ajustes</h1></div></header>
-  <section class="sec"><div class="sec-h">${ico('cloud', 'width="16" height="16"')}Sincronizar con Google Sheets</div><div class="card"><form id="syncForm"><input type="text" name="username" value="rutina-app" autocomplete="username" hidden><label class="fld"><span>Clave</span><div class="pw-wrap"><input class="inp" name="key" type="password" autocomplete="current-password" placeholder="Pega tu clave aquí" value="${esc(info.key)}"><button class="pw-eye" type="button" data-a="pw-toggle" aria-label="Mostrar clave">${ico('eye', 'width="20" height="20"')}</button></div></label><details style="margin-top:10px"><summary class="tiny">Avanzado: URL del Apps Script</summary><label class="fld" style="margin-top:8px"><span>URL (termina en /exec)</span><input class="inp" name="url" type="url" inputmode="url" value="${esc(info.url)}"></label></details><div class="btns"><button class="btn pri" type="submit">Guardar</button><button class="btn" type="button" data-a="sync-test">Probar conexión</button><button class="btn" type="button" data-a="sync-now">Sincronizar ahora</button></div></form><div class="status ${stCls}"><i></i><span>${esc(stTxt)}</span></div>${info.configured && info.pending ? `<p class="tiny" style="margin-top:6px">${info.pending} cambio(s) pendiente(s) de enviar.</p>` : ''}</div><p class="tiny" style="margin:8px 2px 0">La clave se guarda en este dispositivo. Si Chrome te ofrece guardarla, acepta: así en tus otros dispositivos se rellena sola.</p></section>
-  <section class="sec"><div class="sec-h">Metas</div><div class="card"><div class="time-grid">${num('Agua al día (ml)', 'waterGoalMl', cfg.waterGoalMl, 50)}${num('Máx. ml por hora', 'waterMaxPerHourMl', cfg.waterMaxPerHourMl, 50)}${num('Meta de kcal', 'goals.kcal', cfg.goals.kcal, 50)}${num('Carbohidratos (g)', 'goals.c', cfg.goals.c, 5)}${num('Proteínas (g)', 'goals.p', cfg.goals.p, 5)}${num('Grasas (g)', 'goals.g', cfg.goals.g, 5)}${num('Sodio máx. (mg)', 'goals.na', cfg.goals.na, 50)}${num('Melatonina: noches seguidas', 'melatonin.maxConsecutive', cfg.melatonin.maxConsecutive)}${num('Pasos al día', 'goals.steps', cfg.goals.steps, 500)}</div><label class="chkline" style="margin-top:10px"><input type="checkbox" data-c="showmel" ${cfg.showMelatonin !== false ? 'checked' : ''}>Mostrar melatonina en la tarjeta de Sueño</label></div></section>
-  <section class="sec"><div class="sec-h">Horario de sueño</div><div class="card"><div class="time-grid">${tm('Despertar desde', 'sleep.wakeFrom', cfg.sleep.wakeFrom)}${tm('Despertar hasta', 'sleep.wakeTo', cfg.sleep.wakeTo)}${tm('Dormir desde', 'sleep.bedFrom', cfg.sleep.bedFrom)}${tm('Dormir hasta', 'sleep.bedTo', cfg.sleep.bedTo)}</div></div></section>
+  <section class="sec">${fold('aj-sync', `${ico('cloud', 'width="16" height="16"')}Sincronizar con Google Sheets`, `<div class="card"><form id="syncForm"><input type="text" name="username" value="rutina-app" autocomplete="username" hidden><label class="fld"><span>Clave</span><div class="pw-wrap"><input class="inp" name="key" type="password" autocomplete="current-password" placeholder="Pega tu clave aquí" value="${esc(info.key)}"><button class="pw-eye" type="button" data-a="pw-toggle" aria-label="Mostrar clave">${ico('eye', 'width="20" height="20"')}</button></div></label><details style="margin-top:10px"><summary class="tiny">Avanzado: URL del Apps Script</summary><label class="fld" style="margin-top:8px"><span>URL (termina en /exec)</span><input class="inp" name="url" type="url" inputmode="url" value="${esc(info.url)}"></label></details><div class="btns"><button class="btn pri" type="submit">Guardar</button><button class="btn" type="button" data-a="sync-test">Probar conexión</button><button class="btn" type="button" data-a="sync-now">Sincronizar ahora</button></div></form><div class="status ${stCls}"><i></i><span>${esc(stTxt)}</span></div>${info.configured && info.pending ? `<p class="tiny" style="margin-top:6px">${info.pending} cambio(s) pendiente(s) de enviar.</p>` : ''}</div><p class="tiny" style="margin:8px 2px 0">La clave se guarda en este dispositivo. Si Chrome te ofrece guardarla, acepta: así en tus otros dispositivos se rellena sola.</p>`)}</section>
+  <section class="sec">${fold('aj-tema', 'Color de la app', themeHtml(cfg), (TH.themeById(cfg.ui && cfg.ui.theme)).name)}</section>
+  <section class="sec">${fold('aj-metas', `Metas`, `<div class="card"><div class="time-grid">${num('Agua al día (ml)', 'waterGoalMl', cfg.waterGoalMl, 50)}${num('Máx. ml por hora', 'waterMaxPerHourMl', cfg.waterMaxPerHourMl, 50)}${num('Meta de kcal', 'goals.kcal', cfg.goals.kcal, 50)}${num('Carbohidratos (g)', 'goals.c', cfg.goals.c, 5)}${num('Proteínas (g)', 'goals.p', cfg.goals.p, 5)}${num('Grasas (g)', 'goals.g', cfg.goals.g, 5)}${num('Sodio máx. (mg)', 'goals.na', cfg.goals.na, 50)}${num('Melatonina: noches seguidas', 'melatonin.maxConsecutive', cfg.melatonin.maxConsecutive)}${num('Pasos al día', 'goals.steps', cfg.goals.steps, 500)}</div><label class="chkline" style="margin-top:10px"><input type="checkbox" data-c="showmel" ${cfg.showMelatonin !== false ? 'checked' : ''}>Mostrar melatonina en la tarjeta de Sueño</label></div>`)}</section>
+  <section class="sec">${fold('aj-sueno', `Horario de sueño`, `<div class="card"><div class="time-grid">${tm('Despertar desde', 'sleep.wakeFrom', cfg.sleep.wakeFrom)}${tm('Despertar hasta', 'sleep.wakeTo', cfg.sleep.wakeTo)}${tm('Dormir desde', 'sleep.bedFrom', cfg.sleep.bedFrom)}${tm('Dormir hasta', 'sleep.bedTo', cfg.sleep.bedTo)}</div></div>`)}</section>
   ${gymSettings(cfg)}
-  <section class="sec"><div class="sec-h">Copia de seguridad</div><div class="card"><div class="btns" style="margin-top:0"><button class="btn" data-a="export">Exportar JSON</button><button class="btn" data-a="import">Importar JSON</button></div><input type="file" id="impFile" accept="application/json,.json" class="hide"><p class="tiny" style="margin-top:8px">Importar reemplaza los datos de este dispositivo.</p></div></section>
+  <section class="sec">${fold('aj-copia', `Copia de seguridad`, `<div class="card"><div class="btns" style="margin-top:0"><button class="btn" data-a="export">Exportar JSON</button><button class="btn" data-a="import">Importar JSON</button></div><input type="file" id="impFile" accept="application/json,.json" class="hide"><p class="tiny" style="margin-top:8px">Importar reemplaza los datos de este dispositivo.</p></div>`)}</section>
   <p class="foot">Rutina diaria · tus datos viven en este dispositivo</p>`;
 }
 
@@ -1144,6 +1220,8 @@ function onClick(e) {
     case 'water-custom': waterSheet(); break;
     case 'water-all': ui.waterAll = !ui.waterAll; render(); break;
     case 'water-sched': schedSheet(); break;
+    case 'wt-add': { waterFormSync(); const inp = $('#wtNew'), r = W.addTime(ui.wform.times, inp ? inp.value : '', W.minGap(ui.wform.dose, S.getConfig().waterMaxPerHourMl || 500)); ui.wform.times = r.times; ui.wform.err = r.error; setSheet(waterPlanHtml()); break; }
+    case 'wt-del': waterFormSync(); ui.wform.times = ui.wform.times.filter((x) => x !== el.dataset.t); ui.wform.err = ''; setSheet(waterPlanHtml()); break;
     case 'water-undo': S.updateDay(k, (d) => { if (d.water && d.water.length) d.water.pop(); }); break;
     case 'quality': S.updateDay(k, (d) => { d.sleep = d.sleep || {}; const v = Number(el.dataset.v); d.sleep.quality = d.sleep.quality === v ? null : v; }); break;
     case 'mel': S.updateDay(k, (d) => { const v = el.dataset.v === '1'; d.melatonin = d.melatonin === v ? null : v; }); break;
@@ -1187,10 +1265,15 @@ function onClick(e) {
     case 'gym-ex-back': setSheet(gymExHtml(ui.gymSheet)); break;
     case 'gym-sub-pick': gymPickSub(id); break;
     case 'add-gex': gexSheet(null); break;
+    case 'gym-edit-grp': gymGrpSheet(el.dataset.mu || '', el.dataset.grp || ''); break;
+    case 'add-gex-in': { const mu = el.dataset.mu, grp = el.dataset.grp, ex0 = S.getConfig().gym.exercises.find((e) => mu ? (e.muscle || 'Otros') === mu : e.group === grp); gexSheet(null, { muscle: mu || (ex0 ? ex0.muscle : ''), group: grp || (ex0 ? ex0.group : 'upper') }); break; }
+    case 'gym-warm': S.updateDay(k, (d) => { const g = gxType(d, k); if (g.warm[id]) delete g.warm[id]; else g.warm[id] = true; }); if (ui.gymSheet) setSheet(gymExHtml(ui.gymSheet)); break;
     case 'edit-gex': gexSheet(id); break;
     case 'del-gex': if (confirm('¿Borrar este ejercicio? Si solo quieres ocultarlo, mejor archívalo.')) { S.updateConfig((c) => { c.gym.exercises = c.gym.exercises.filter((e) => e.id !== id); }); closeSheet(); } break;
     case 'gex-up': case 'gex-down': S.updateConfig((c) => moveInGroup(c.gym.exercises, Number(el.dataset.i), a === 'gex-up' ? -1 : 1)); break;
     case 'sec-fold': if (id === 'gimnasio' && (S.getDay(k).gym || {}).skipped) { ui.skipOpen[k] = !ui.skipOpen[k]; render(); break; } S.updateConfig((c) => { c.hoyLayout = F.normalizeLayout(c.hoyLayout); F.toggleFold(c.hoyLayout, id); }); break;
+    case 'qnav': qnavGo(id); break;
+    case 'theme-set': S.updateConfig((c) => { c.ui = F.normalizeUi(c.ui); c.ui.theme = id; }); break;
     case 'sec-pin': secPin(id); break;
     case 'sec-move': orderSheet(id); break;
     case 'sec-up': case 'sec-down': secMove(id, a === 'sec-up' ? -1 : 1); break;
@@ -1271,6 +1354,7 @@ function onChange(e) {
     const acts = t.parentElement.querySelector('.dact'); if (acts) acts.classList.toggle('hide', t.value === saved);
     return;
   }
+  if (c === 'wmode') { waterFormSync(); ui.wform.err = ''; setSheet(waterPlanHtml()); return; }
   if (c === 'showmel') { S.updateConfig((cfg) => { cfg.showMelatonin = !!t.checked; }); return; }
   if (c === 'shopbudget') { const v = L.parseMoney(t.value); S.updateConfig((cfg) => { cfg.shopping.budget = v; }); t.blur(); render(); return; }
   if (c === 'gymweek') { S.updateConfig((cfg) => { cfg.gym.week[t.dataset.f] = t.value; }); return; }
@@ -1286,10 +1370,7 @@ function onSubmit(e) {
   if (f.id === 'voiceForm') { const txt = String(f.v.value || '').trim(); if (!txt) return; f.v.value = ''; f.v.blur(); voiceRun(txt); return; }
   if (f.id === 'stepsForm') { const n = Math.round(Number(f.n.value)); if (isFinite(n) && n >= 0) { setSteps(ui.date, n); closeSheet(); toast(`Pasos actualizados: ${dots(n)}`); } return; }
   if (f.id === 'syncForm') { saveSyncForm(); toast(sync.isConfigured() ? 'Guardado.' : 'Guardado (modo solo local).'); if (sync.isConfigured()) sync.syncNow(); render(); return; }
-  if (f.id === 'schedForm') {
-    const sch = schedPreview(f); if (!sch) return;
-    S.updateConfig((c) => { c.waterSchedule = sch; }); closeSheet(); toast('Horario guardado.'); return;
-  }
+  if (f.id === 'schedForm') { schedSave(); return; }
   if (f.id === 'subForm') {
     const exId = f.dataset.id, fd = new FormData(f), name = String(fd.get('name')).trim(); if (!name) return;
     const sid = uid();
@@ -1419,8 +1500,10 @@ function render() {
   try {
     html = ui.tab === 'hoy' ? viewHoy() : ui.tab === 'gym' ? viewGym() : ui.tab === 'semana' ? viewSemana() : ui.tab === 'habitos' ? viewHabitos() : viewAjustes();
   } catch (err) { console.warn('render', err); html = '<p style="padding:24px">Algo salió mal al mostrar esta pantalla.</p>'; }
+  const qs = document.getElementById('qnav'), qx = qs ? qs.scrollLeft : 0;
   app.innerHTML = html;
   renderNav();
+  if (qx) { const q2 = document.getElementById('qnav'); if (q2) q2.scrollLeft = qx; }
   ui.pop = null;
 }
 
@@ -1440,9 +1523,10 @@ function init() {
   document.addEventListener('click', (e) => { const tab = e.target.closest('[data-tab]'); if (tab) { setTab(tab.dataset.tab); return; } onClick(e); });
   document.addEventListener('change', onChange);
   document.addEventListener('submit', onSubmit);
-  document.addEventListener('input', (e) => { const t = e.target; if (t.dataset && t.dataset.c === 'gset') { gymSetInput(t); return; } if (t.dataset && ui.rform && (t.dataset.c === 'rf-name' || t.dataset.c === 'rf-qty')) { if (t.dataset.c === 'rf-name') ui.rform.name = t.value; else { const it = ui.rform.items[Number(t.dataset.i)]; if (it) it.qty = Number(t.value) || 0; const box = $('#rfTotal'); if (box) { const d = box.querySelector('div'); if (d) d.textContent = recipeFormTotal(); } } return; } const f = t.closest && t.closest('#schedForm'); if (f) schedPreview(f); });
+  document.addEventListener('input', (e) => { const t = e.target; if (t.dataset && t.dataset.c === 'gset') { gymSetInput(t); return; } if (t.dataset && ui.rform && (t.dataset.c === 'rf-name' || t.dataset.c === 'rf-qty')) { if (t.dataset.c === 'rf-name') ui.rform.name = t.value; else { const it = ui.rform.items[Number(t.dataset.i)]; if (it) it.qty = Number(t.value) || 0; const box = $('#rfTotal'); if (box) { const d = box.querySelector('div'); if (d) d.textContent = recipeFormTotal(); } } return; } });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSheet(); });
-  S.subscribe((kind) => { if (!isEditing()) render(); if (kind !== 'remote') sync.schedule(); });
+  TH.applyTheme(S.getConfig().ui && S.getConfig().ui.theme);
+  S.subscribe((kind) => { TH.applyTheme(S.getConfig().ui && S.getConfig().ui.theme); if (!isEditing()) render(); if (kind !== 'remote') sync.schedule(); });
   sync.onStatus(() => { if (ui.tab === 'ajustes' && !isEditing()) render(); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) { rollDay(); sync.syncNow(); } });
   window.addEventListener('focus', () => { rollDay(); sync.syncNow(); });
@@ -1501,6 +1585,39 @@ function setupGestures() {
   };
   document.addEventListener('pointerup', () => end(false));
   document.addEventListener('pointercancel', () => end(true));
+  setupDragOrder();
+}
+// Arrastrar filas de "Ordenar secciones" por el asa (pointer events: dedo o ratón). Suelta sobre otra fila del mismo grupo.
+function setupDragOrder() {
+  let d = null;
+  const rows = () => [...document.querySelectorAll('.li[data-sid]')];
+  const over = (y) => rows().find((r) => { const b = r.getBoundingClientRect(); return y >= b.top && y <= b.bottom; });
+  const clear = () => { rows().forEach((r) => { r.classList.remove('drop'); r.style.transform = ''; r.classList.remove('drag'); }); };
+  document.addEventListener('pointerdown', (e) => {
+    const h = e.target.closest && e.target.closest('[data-grab]'); if (!h || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    const row = h.closest('.li'); if (!row) return;
+    e.preventDefault();
+    try { h.setPointerCapture(e.pointerId); } catch (er) { /* noop */ }
+    d = { id: h.dataset.grab, row, y0: e.clientY, target: null, h, pid: e.pointerId };
+    row.classList.add('drag');
+  });
+  document.addEventListener('pointermove', (e) => {
+    if (!d || e.pointerId !== d.pid) return;
+    d.row.style.transform = `translateY(${e.clientY - d.y0}px)`;
+    const t = over(e.clientY), tid = t && t.dataset.sid !== d.id ? t.dataset.sid : null;
+    if (tid !== d.target) { rows().forEach((r) => r.classList.remove('drop')); if (t && tid) t.classList.add('drop'); d.target = tid; }
+  });
+  const fin = (cancel) => {
+    if (!d) return;
+    const { id, target } = d; try { d.h.releasePointerCapture(d.pid); } catch (er) { /* noop */ }
+    d = null; clear();
+    if (!cancel && target) {
+      S.updateConfig((c) => { c.hoyLayout = F.normalizeLayout(c.hoyLayout); F.reorderSection(c.hoyLayout, id, target); });
+      if (ui.orderSheet != null) setSheet(orderSheetHtml(ui.orderSheet));
+    }
+  };
+  document.addEventListener('pointerup', () => fin(false));
+  document.addEventListener('pointercancel', () => fin(true));
 }
 function isEditing() { const a = document.activeElement; return !!a && (a.tagName === 'INPUT' || a.tagName === 'SELECT' || a.tagName === 'TEXTAREA') && !!a.closest('#app'); }
 function rollDay() { if (ui.followToday && ui.date !== S.todayKey()) { ui.date = S.todayKey(); render(); } }

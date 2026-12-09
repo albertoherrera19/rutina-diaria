@@ -223,3 +223,14 @@ export function sodiumLevel(na, goal) {
 // Recetas que usan un alimento (para no borrarlo si está en uso).
 export function recipesUsingFood(cfg, foodId) { return (cfg.recipes || []).filter((r) => (r.items || []).some((x) => x.food === foodId)); }
 export function unitLabel(u) { return { g: 'g', ml: 'ml', unid: 'unid', cda: 'cda', sobre: 'sobre' }[u] || u || ''; }
+
+// Arrastrar: pone `id` en el lugar de `targetId` dentro del mismo grupo (fijadas con fijadas, el resto con el resto). Muta l. Devuelve true si cambió.
+export function reorderSection(l, id, targetId) {
+  if (id === targetId) return false;
+  const move = (a) => { const i = a.indexOf(id), j = a.indexOf(targetId); if (i < 0 || j < 0) return false; a.splice(i, 1); a.splice(j, 0, id); return true; };
+  if (l.pinned.includes(id) || l.pinned.includes(targetId)) return l.pinned.includes(id) && l.pinned.includes(targetId) ? move(l.pinned) : false;
+  const rest = l.order.filter((i) => !l.pinned.includes(i));
+  if (!move(rest)) return false;
+  let n = 0; l.order = l.order.map((i) => (l.pinned.includes(i) ? i : rest[n++]));
+  return true;
+}
