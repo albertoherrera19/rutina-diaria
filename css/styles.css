@@ -319,3 +319,26 @@ svg { display: block; }
 .gsub { width: 100%; text-align: left; }
 .gsub.cur { border-color: var(--accent); }
 .gsub svg { width: 20px; height: 20px; color: var(--accent); flex: none; }
+
+/* Borrador + confirmar (hora/fecha) */
+.dfld { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.dfld .inp { flex: 1; }
+.dact { display: flex; gap: 4px; flex: none; }
+.dact .icobtn { width: 44px; height: 44px; }
+.dact .dok { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+
+/* Tareas */
+.tchk { flex: none; width: 44px; height: 44px; display: grid; place-items: center; border-radius: 12px; }
+.item.tk { padding-left: 4px; gap: 6px; }
+.item.tk .item-t { padding: 4px 0; }
+.item.tk .icobtn { background: transparent; border: 0; width: 40px; }
+.tk-post { color: var(--warn); font-weight: 700; }
+.tk-man { min-height: 40px; padding: 0 12px; font-size: 13px; flex: none; }
+.tli { flex-direction: column; align-items: stretch; gap: 4px; padding-left: 4px; }
+.tli-r1 { display: flex; align-items: center; gap: 4px; }
+.tli-r1 .nm { flex: 1; min-width: 0; }
+.tk-r2 { display: flex; align-items: center; gap: 8px; padding: 0 8px 4px 48px; }
+.tk-r2 .dfld { flex: 1; }
+textarea.inp { resize: vertical; font: inherit; }
+.lsel { margin-bottom: 4px; }
+.wbell { width: 36px; height: 36px; background: transparent; border: 0; }

@@ -59,6 +59,30 @@ export function defaultGym() {
   };
 }
 
+// ---------- tareas y compras ----------
+function localKey(d = new Date()) { const p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; }
+function mondayKey() { const d = new Date(); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return localKey(d); }
+export function defaultTasks() {
+  const now = Date.now(), wk = mondayKey();
+  return [
+    { id: 'wa-business', title: 'Sacar número de WhatsApp Business', due: null, week: null, important: true, chain: [], doneAt: null, createdAt: now, firstDue: null },
+    { id: 'decorar-cuarto', title: 'Decorar el cuarto', due: null, week: wk, important: false, chain: [], doneAt: null, createdAt: now, firstDue: null },
+  ];
+}
+const shopItem = (id, name, cat, extra = {}) => ({ id, name, price: 0, link: '', cat, recurring: false, bought: false, boughtAt: null, ...extra });
+export function defaultShopping() {
+  return {
+    budget: 0,
+    items: [
+      shopItem('s-bloqueador', 'Bloqueador solar', 'skincare'),
+      shopItem('s-retinal', 'Retinal', 'skincare'),
+      shopItem('s-creatina', 'Creatina', 'suplemento'),
+      shopItem('s-ashwagandha', 'Ashwagandha', 'suplemento'),
+      shopItem('s-makro', 'Comida en Makro', 'comida', { recurring: true }),
+    ],
+  };
+}
+
 export function defaultConfig() {
   return {
     gym: defaultGym(),
@@ -96,5 +120,7 @@ export function defaultConfig() {
     kcalGoal: 3000,
     sleep: { wakeFrom: '08:00', wakeTo: '09:00', bedFrom: '22:30', bedTo: '00:00' },
     melatonin: { maxConsecutive: 2 },
+    tasks: defaultTasks(),
+    shopping: defaultShopping(),
   };
 }

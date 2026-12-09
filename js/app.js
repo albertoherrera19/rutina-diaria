@@ -2,6 +2,7 @@
 import * as S from './store.js';
 import * as sync from './sync.js';
 import * as G from './gym.js';
+import * as L from './lists.js';
 
 // ---------- iconos SVG inline ----------
 const P = {
@@ -18,6 +19,10 @@ const P = {
   box: '<path d="M21 8l-9-5-9 5v8l9 5 9-5zM3 8l9 5 9-5M12 13v8"/>',
   heart: '<path d="M12 21s-8-5.2-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 10c0 5.8-8 11-8 11z"/>',
   trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
+  bell: '<path d="M6 17V11a6 6 0 0 1 12 0v6l2 2H4zM10 21h4"/>',
+  mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
+  x: '<path d="M6 6l12 12M18 6L6 18"/>',
+  link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
   star: '<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>',
   check: '<path d="M5 12.5l4.5 4.5L19 7"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
@@ -64,7 +69,7 @@ const dShort = new Intl.DateTimeFormat('es-PE', { weekday: 'short', day: 'numeri
 const dMon = new Intl.DateTimeFormat('es-PE', { day: 'numeric', month: 'short' });
 const uid = () => 'x' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
-const ui = { tab: 'hoy', date: S.todayKey(), followToday: true, weekAnchor: S.todayKey(), habSub: 'list', waterAll: false, pop: null, toast: '', gymSheet: null, gymOpt: null };
+const ui = { tab: 'hoy', date: S.todayKey(), followToday: true, weekAnchor: S.todayKey(), habSub: 'list', waterAll: false, pop: null, toast: '', gymSheet: null, gymOpt: null, drafts: {}, taskDone: false, shopDone: false, gcal: null };
 
 function toast(msg) {
   const el = document.createElement('div'); el.className = 'toast'; el.textContent = msg; document.body.appendChild(el);
@@ -78,6 +83,24 @@ function ring(pct) {
 }
 const chk = (on) => `<span class="chk ${on ? 'on' : ''}">${ico('check', 'stroke-width="3"')}</span>`;
 const alertBox = (txt, kind = '', icon = 'alert') => `<div class="alert ${kind}">${ico(icon)}<div>${txt}</div></div>`;
+
+// ---------- borrador + confirmar (hora/fecha no se guardan hasta tocar ✓) ----------
+// dk = clave del borrador: 'sleep|AAAA-MM-DD|bed', 'cfg|sleep.wakeFrom', 'tdue|id'
+function dfield(label, type, dk, saved, extra = '') {
+  const draft = ui.drafts[dk], val = draft !== undefined ? draft : (saved || ''), dirty = draft !== undefined && draft !== (saved || '');
+  const inp = `<input class="inp" type="${type}" data-c="draft" data-dk="${esc(dk)}" data-saved="${esc(saved || '')}" value="${esc(val)}" ${extra}>`;
+  const acts = `<span class="dact ${dirty ? '' : 'hide'}"><button class="icobtn dok" type="button" data-a="draft-ok" data-dk="${esc(dk)}" aria-label="Guardar">${ico('check', 'stroke-width="3"')}</button><button class="icobtn dno" type="button" data-a="draft-no" data-dk="${esc(dk)}" aria-label="Descartar">${ico('x')}</button></span>`;
+  const box = `<span class="dfld">${inp}${acts}</span>`;
+  return label ? `<label class="fld"><span>${label}</span>${box}</label>` : box;
+}
+function commitDraft(dk) {
+  const v = ui.drafts[dk]; if (v === undefined) return;
+  const [kind, a, b] = dk.split('|');
+  if (kind === 'sleep') S.updateDay(a, (d) => { d.sleep = d.sleep || {}; d.sleep[b] = v; });
+  else if (kind === 'cfg') { const path = a.split('.'); S.updateConfig((cfg) => { let o = cfg; for (let i = 0; i < path.length - 1; i++) o = o[path[i]]; o[path[path.length - 1]] = v; }); }
+  else if (kind === 'tdue') S.updateConfig((c) => { const t = c.tasks.find((x) => x.id === a); if (t) { t.due = v || null; if (v) { t.week = null; if (!t.firstDue || v < t.firstDue) t.firstDue = v; } } });
+  delete ui.drafts[dk]; render();
+}
 
 // ---------- vista HOY ----------
 function viewHoy() {
@@ -93,7 +116,7 @@ function viewHoy() {
 }
 
 function hoyBody(k, day, cfg, isToday) {
-  return sleepSection(k, day, cfg) + melatoninSection(k, day, cfg) + gymCard(k, day) + BLOCKS.map((b) => blockSection(b, k)).join('') + mealsSection(k, cfg) + waterSection(k, cfg, isToday);
+  return sleepSection(k, day, cfg) + melatoninSection(k, day, cfg) + tasksHoy(k) + gymCard(k, day) + BLOCKS.map((b) => blockSection(b, k)).join('') + mealsSection(k, cfg) + waterSection(k, cfg, isToday);
 }
 
 function sleepSection(k, day, cfg) {
@@ -109,7 +132,7 @@ function sleepSection(k, day, cfg) {
   }
   const faces = [1, 2, 3, 4, 5].map((n) => `<button class="face ${sl.quality === n ? 'on' : ''}" data-a="quality" data-v="${n}" aria-label="Calidad ${n} de 5">${ico('f' + n)}</button>`).join('');
   const stats = mins ? `<div class="stats"><div class="stat"><b>${S.fmtDur(mins)}</b><span>dormidas</span></div><div class="stat"><b>${cycles.toFixed(1).replace('.0', '')}</b><span>ciclos de 90 min</span></div></div>` : '';
-  return `<section class="sec"><div class="sec-h"><span class="dot" style="--c:var(--noche)"></span>Sueño</div><div class="card"><div class="time-grid"><label class="fld"><span>Me dormí</span><input class="inp" type="time" data-c="sleep-bed" value="${esc(sl.bed || '')}"></label><label class="fld"><span>Desperté</span><input class="inp" type="time" data-c="sleep-wake" value="${esc(sl.wake || '')}"></label></div><div class="faces" role="group" aria-label="Calidad del sueño">${faces}</div>${stats}${sug}</div></section>`;
+  return `<section class="sec"><div class="sec-h"><span class="dot" style="--c:var(--noche)"></span>Sueño</div><div class="card"><div class="time-grid">${dfield('Me dormí', 'time', 'sleep|' + k + '|bed', sl.bed)}${dfield('Desperté', 'time', 'sleep|' + k + '|wake', sl.wake)}</div><div class="faces" role="group" aria-label="Calidad del sueño">${faces}</div>${stats}${sug}</div></section>`;
 }
 
 function melatoninSection(k, day, cfg) {
@@ -196,7 +219,7 @@ function waterSection(k, cfg, isToday) {
   const rowHtml = (sl, i) => {
     const cur = i === curIdx;
     const btn = cur ? `<button class="btn blue wslot-btn" data-a="water" data-v="${sl.ml}">Tomar ${fmtN(sl.ml)} ml</button>` : '';
-    return `<div class="wslot ${st[i]} ${cur ? 'cur' : ''}"><span class="wslot-t">${S.fmtMin(sl.min)}</span><span class="wslot-ml">${fmtN(sl.ml)} ml</span><span class="wslot-s">${LBL[st[i]]}</span>${btn}</div>`;
+    return `<div class="wslot ${st[i]} ${cur ? 'cur' : ''}"><span class="wslot-t">${S.fmtMin(sl.min)}</span><span class="wslot-ml">${fmtN(sl.ml)} ml</span><span class="wslot-s">${LBL[st[i]]}</span>${open ? `<button class="icobtn wbell" data-a="gcal-water" data-min="${sl.min}" data-ml="${sl.ml}" aria-label="Recordatorio en Google Calendar">${ico('bell')}</button>` : ''}${btn}</div>`;
   };
   let list = '';
   if (slots.length) {
@@ -314,7 +337,8 @@ function viewGym() {
     opt = `<section class="sec"><button class="sec-h gtoggle" data-a="gym-opt" aria-expanded="${open}">Opcionales<span class="sp"></span>${ico(open ? 'up' : 'down', 'width="18" height="18"')}</button>${open ? `<div class="stack">${rows}</div>` : ''}</section>`;
   }
   const foot = type === 'rest' ? '' : `<div class="sec"><button class="btn ${g && g.done ? '' : 'pri'} block" data-a="gym-done">${g && g.done ? `${ico('check')}Terminada (toca para reabrir)` : 'Marcar sesión terminada'}</button><button class="btn ghost block" style="margin-top:8px" data-a="gym-skip">No fui al gym</button></div>`;
-  return head + banner + `<div class="gchips" role="group" aria-label="Tipo de día">${chips}</div><p class="tiny" style="margin:6px 2px 0">${sugTxt}</p>${warns ? `<div style="margin-top:10px">${warns}</div>` : ''}${summary}${blocks}${list}${opt}${foot}`;
+  const gbell = `<div class="sec"><button class="btn ghost block" data-a="gcal-gym">${ico('bell')}Recordarme ir al gym</button></div>`;
+  return head + banner + `<div class="gchips" role="group" aria-label="Tipo de día">${chips}</div><p class="tiny" style="margin:6px 2px 0">${sugTxt}</p>${warns ? `<div style="margin-top:10px">${warns}</div>` : ''}${summary}${blocks}${list}${opt}${foot}${gbell}`;
 }
 
 // Hoja de un ejercicio
@@ -475,9 +499,143 @@ function viewSemana() {
   <section class="sec"><div class="sec-h">Hábitos de la semana</div><div class="card" style="padding-top:4px;padding-bottom:4px">${rows || '<p class="muted small" style="padding:10px 0">Aún no hay datos.</p>'}</div></section>${gymWeek(start)}`;
 }
 
+// ---------- LISTAS: selector, TAREAS ----------
+function listSelector() {
+  const cur = ui.habSub === 'tasks' ? 'tasks' : ui.habSub === 'shop' ? 'shop' : 'habits';
+  const o = [['habits', 'Hábitos'], ['tasks', 'Tareas'], ['shop', 'Compras']];
+  return `<div class="gchips lsel" role="group" aria-label="Listas" style="grid-template-columns:repeat(3,1fr)">${o.map(([v, t]) => `<button class="gchip ${cur === v ? 'on' : ''}" data-a="lsub" data-v="${v}" aria-pressed="${cur === v}">${t}</button>`).join('')}</div>`;
+}
+const fmtDue = (k) => { const d = S.parseKey(k); return dShort.format(d).replace('.', ''); };
+function taskSubText(t, today) {
+  if (t.doneAt) return 'Hecha';
+  if (t.due) return t.due === today ? 'Para hoy' : t.due === S.addDays(today, 1) ? 'Para mañana' : 'Para el ' + fmtDue(t.due);
+  if (t.week) return t.week === S.weekStart(today) ? 'Algún día de esta semana' : 'Semana del ' + fmtDue(t.week);
+  return 'Cuando pueda';
+}
+function taskRow(t, today, listMode) {
+  const n = L.postponedDays(t, today), done = !!t.doneAt;
+  const post = n ? `<span class="item-sub tk-post">${esc(L.postponeText(n))}</span>` : '';
+  const star = t.important ? '<span class="tag est">importante</span>' : '';
+  const chain = t.chain && t.chain.length ? `<span class="item-sub">Luego: ${esc(t.chain[0])}</span>` : '';
+  const left = `<button class="tchk" data-a="task-done" data-id="${esc(t.id)}" aria-label="${done ? 'Marcar pendiente' : 'Marcar hecha'}" aria-pressed="${done}">${chk(done)}</button>`;
+  const mid = `<span class="item-t"><span class="item-name">${esc(t.title)}${star}</span><span class="item-sub">${esc(taskSubText(t, today))}</span>${post}${chain}</span>`;
+  const bell = `<button class="icobtn" data-a="gcal-task" data-id="${esc(t.id)}" aria-label="Recordatorio en Google Calendar">${ico('bell')}</button>`;
+  if (!listMode) {
+    const man = done ? '' : `<button class="btn tk-man" data-a="task-tom" data-id="${esc(t.id)}">Mañana</button>`;
+    return `<div class="item tk ${done ? 'done' : ''}" style="--c:${t.important ? 'var(--warn)' : 'var(--accent)'}">${left}${mid}${man}${bell}</div>`;
+  }
+  const row2 = done ? '' : `<div class="tk-r2">${dfield('', 'date', 'tdue|' + t.id, t.due)}<button class="btn tk-man" data-a="task-tom" data-id="${esc(t.id)}">Mañana</button></div>`;
+  return `<div class="li tli ${done ? 'arch' : ''}"><div class="tli-r1">${left}<button class="nm" data-a="edit-task" data-id="${esc(t.id)}"><b>${esc(t.title)}${star}</b><small>${esc(taskSubText(t, today))}${n ? ' · ' + esc(L.postponeText(n)) : ''}${t.chain && t.chain.length ? ' · luego: ' + esc(t.chain[0]) : ''}</small></button>${bell}</div>${row2}</div>`;
+}
+// Sección "Tareas" de la pestaña Hoy
+function tasksHoy(k) {
+  const today = S.todayKey(); if (k !== today) return '';
+  const list = L.tasksForToday(S.getConfig().tasks, today);
+  const pend = list.filter((t) => !t.doneAt).length;
+  const head = `<div class="sec-h"><span class="dot" style="--c:var(--warn)"></span>Tareas<span class="sp"></span><span class="sub">${pend ? pend + ' pendiente' + (pend === 1 ? '' : 's') : ''}</span></div>`;
+  const rows = list.length ? `<div class="stack">${list.map((t) => taskRow(t, today, false)).join('')}</div>` : '';
+  return `<section class="sec">${head}${rows}<div class="btns" style="margin-top:${rows ? 8 : 0}px"><button class="btn" data-a="dict-open">${ico('mic')}Hoy tengo que…</button><button class="btn" data-a="add-task">${ico('plus')}Tarea</button></div></section>`;
+}
+function viewTareas() {
+  const today = S.todayKey(), tasks = S.getConfig().tasks;
+  const pend = tasks.filter((t) => !t.doneAt), done = tasks.filter((t) => t.doneAt).sort((a, b) => (Number(b.doneAt) || 0) - (Number(a.doneAt) || 0));
+  const eff = (t) => L.taskEffDue(t);
+  const sorter = (a, b) => (b.important ? 1 : 0) - (a.important ? 1 : 0) || (eff(a) || '9') .localeCompare(eff(b) || '9');
+  const g1 = pend.filter((t) => eff(t) && eff(t) <= today).sort(sorter), g2 = pend.filter((t) => eff(t) && eff(t) > today).sort(sorter), g3 = pend.filter((t) => !eff(t)).sort(sorter);
+  const grp = (title, color, arr) => arr.length ? `<section class="sec"><div class="sec-h"><span class="dot" style="--c:${color}"></span>${title}<span class="sp"></span><span class="sub">${arr.length}</span></div><div class="stack">${arr.map((t) => taskRow(t, today, true)).join('')}</div></section>` : '';
+  const dn = done.length ? `<section class="sec"><button class="sec-h gtoggle" data-a="task-done-toggle" aria-expanded="${ui.taskDone}">Hechas (${done.length})<span class="sp"></span>${ico(ui.taskDone ? 'up' : 'down', 'width="18" height="18"')}</button>${ui.taskDone ? `<div class="stack">${done.map((t) => taskRow(t, today, true)).join('')}</div>` : ''}</section>` : '';
+  const empty = pend.length ? '' : '<div class="card muted" style="margin-top:12px">No tienes tareas pendientes.</div>';
+  return `<header class="hdr"><div class="hdr-text"><div class="hdr-eyebrow">Listas</div><h1 class="hdr-title">Tareas</h1></div></header>${listSelector()}
+  <div class="btns"><button class="btn pri" data-a="add-task">${ico('plus')}Nueva tarea</button><button class="btn" data-a="dict-open">${ico('mic')}Hoy tengo que…</button></div>
+  ${empty}${grp('Para hoy o atrasadas', 'var(--warn)', g1)}${grp('Próximas', 'var(--accent)', g2)}${grp('Cuando pueda', 'var(--text-3)', g3)}${dn}`;
+}
+function taskSheet(id) {
+  const today = S.todayKey();
+  const t = id ? S.getConfig().tasks.find((x) => x.id === id) : { id: '', title: '', due: null, week: null, important: false, chain: [] };
+  if (!t) return;
+  const when = t.due ? 'date' : t.week ? 'week' : 'any';
+  openSheet(`<h2>${id ? 'Editar tarea' : 'Nueva tarea'}</h2><form id="taskForm" data-id="${esc(id || '')}">
+    <label class="fld"><span>Qué tienes que hacer</span><input class="inp" name="title" required maxlength="120" value="${esc(t.title)}"></label>
+    <label class="fld"><span>Cuándo</span><select class="inp" name="twhen" id="twhen"><option value="date" ${when === 'date' ? 'selected' : ''}>Con fecha límite</option><option value="week" ${when === 'week' ? 'selected' : ''}>Algún día de esta semana</option><option value="any" ${when === 'any' ? 'selected' : ''}>Cuando pueda</option></select></label>
+    <label class="fld ${when === 'date' ? '' : 'hide'}" data-show="tdate"><span>Fecha límite</span><input class="inp" name="date" type="date" value="${esc(t.due || (id ? '' : today))}"></label>
+    <label class="chkline"><input type="checkbox" name="important" ${t.important ? 'checked' : ''}>Es importante</label>
+    <label class="fld"><span>Después, en cadena (una por línea)</span><textarea class="inp" name="chain" rows="3" placeholder="Opcional">${esc((t.chain || []).join('\n'))}</textarea></label>
+    <div class="btns" style="margin-top:0"><button class="btn" type="button" data-a="task-ropa">Ropa</button><button class="btn" type="button" data-a="task-to-habit">¿Se repite? Créalo como hábito</button></div>
+    <div class="btns"><button class="btn pri" type="submit" style="flex:1">Guardar</button><button class="btn" type="button" data-a="close">Cancelar</button>${id ? `<button class="btn" type="button" data-a="gcal-task" data-id="${esc(id)}" aria-label="Recordatorio en Google Calendar">${ico('bell')}</button><button class="btn danger" type="button" data-a="del-task" data-id="${esc(id)}">Borrar</button>` : ''}</div></form>`);
+}
+let rec = null;
+function dictSheet() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  openSheet(`<h2>Hoy tengo que…</h2><form id="dictForm"><label class="fld"><span>Escribe o dicta; separa con comas, saltos de línea o "y"</span><textarea class="inp" name="txt" rows="4" placeholder="ir al banco, comprar pan y llamar a mamá"></textarea></label><div class="btns"><button class="btn pri" type="submit" style="flex:1">Crear tareas de hoy</button>${SR ? `<button class="btn" type="button" data-a="dict-mic" aria-label="Dictar con el micrófono">${ico('mic')}</button>` : ''}<button class="btn" type="button" data-a="close">Cancelar</button></div></form>`);
+}
+function dictMic(el) {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition; if (!SR) return;
+  const ta = $('#dictForm textarea'); if (!ta) return;
+  if (rec) { try { rec.stop(); } catch (e) { /* noop */ } rec = null; el.classList.remove('pri'); return; }
+  rec = new SR(); rec.lang = 'es-PE'; rec.interimResults = false; rec.continuous = false;
+  rec.onresult = (ev) => { const txt = Array.from(ev.results).map((r) => r[0].transcript).join(' ').trim(); if (txt) ta.value = (ta.value ? ta.value.replace(/[\s,]+$/, '') + ', ' : '') + txt; };
+  rec.onend = () => { rec = null; el.classList.remove('pri'); };
+  rec.onerror = () => { rec = null; el.classList.remove('pri'); toast('No pude oírte. Escríbelo.'); };
+  el.classList.add('pri'); try { rec.start(); } catch (e) { rec = null; el.classList.remove('pri'); }
+}
+function taskDone(id) {
+  let next = null;
+  S.updateConfig((c) => {
+    const t = c.tasks.find((x) => x.id === id); if (!t) return;
+    if (t.doneAt) { t.doneAt = null; return; }
+    t.doneAt = Date.now();
+    if (t.chain && t.chain.length) {
+      const today = S.todayKey(); next = t.chain[0];
+      c.tasks.push({ id: uid(), title: next, due: today, week: null, important: !!t.important, chain: t.chain.slice(1), doneAt: null, createdAt: Date.now(), firstDue: today });
+    }
+  });
+  if (next) toast('Siguiente: ' + next);
+}
+function taskPostpone(id) {
+  const tom = S.addDays(S.todayKey(), 1);
+  S.updateConfig((c) => { const t = c.tasks.find((x) => x.id === id); if (!t) return; if (!t.firstDue) t.firstDue = L.taskEffDue(t) || S.todayKey(); t.due = tom; t.week = null; });
+  toast('Movida a mañana.');
+}
+
+// ---------- LISTAS: COMPRAS ----------
+const catName = (c) => (L.SHOP_CATS.find((x) => x[0] === c) || [0, 'Otro'])[1];
+function shopRow(it, i, items) {
+  const hasPrev = items.slice(0, i).some((x) => !x.bought), hasNext = items.slice(i + 1).some((x) => !x.bought);
+  const price = it.price ? L.money(it.price) : 'sin precio';
+  const link = L.isHttp(it.link) ? `<a class="icobtn" href="${esc(it.link)}" target="_blank" rel="noopener noreferrer" aria-label="Abrir link de ${esc(it.name)}">${ico('link')}</a>` : '';
+  return `<div class="li"><button class="tchk" data-a="shop-buy" data-id="${esc(it.id)}" aria-label="Marcar comprado">${chk(false)}</button><button class="nm" data-a="edit-shop" data-id="${esc(it.id)}"><b>${esc(it.name)}</b><small>${esc(price)} · ${esc(catName(it.cat))}${it.recurring ? ' · recurrente' : ''}</small></button>${link}<button class="icobtn" data-a="shop-up" data-i="${i}" ${hasPrev ? '' : 'disabled'} aria-label="Subir">${ico('up')}</button><button class="icobtn" data-a="shop-down" data-i="${i}" ${hasNext ? '' : 'disabled'} aria-label="Bajar">${ico('down')}</button></div>`;
+}
+function viewCompras() {
+  const shop = S.getConfig().shopping, items = shop.items, tot = L.shopTotals(shop);
+  const pend = items.map((it, i) => ({ it, i })).filter(({ it }) => !it.bought);
+  const done = items.filter((it) => it.bought).sort((a, b) => (b.boughtAt || 0) - (a.boughtAt || 0));
+  const diffLbl = tot.diff >= 0 ? 'Te sobra' : 'Te pasas por';
+  const stats = `<div class="stats"><div class="stat"><b>${L.money(tot.pending)}</b><span>Te faltan (pendiente)</span></div>${tot.budget ? `<div class="stat"><b class="${tot.diff < 0 ? 'bad-t' : 'ok-t'}">${L.money(Math.abs(tot.diff))}</b><span>${diffLbl}</span></div>` : ''}</div>`;
+  const budget = `<div class="card"><label class="fld"><span>Presupuesto (S/)</span><input class="inp" type="text" inputmode="decimal" autocomplete="off" data-c="shopbudget" value="${tot.budget ? esc(String(tot.budget)) : ''}" placeholder="0.00"></label>${stats}</div>`;
+  const rows = pend.length ? pend.map(({ it, i }) => shopRow(it, i, items)).join('') : '<div class="card muted">Nada pendiente por comprar.</div>';
+  const dn = done.length ? `<section class="sec"><button class="sec-h gtoggle" data-a="shop-done-toggle" aria-expanded="${ui.shopDone}">Comprados (${done.length})<span class="sp"></span>${ico(ui.shopDone ? 'up' : 'down', 'width="18" height="18"')}</button>${ui.shopDone ? `<div class="stack">${done.map((it) => `<div class="li arch"><button class="tchk" data-a="shop-buy" data-id="${esc(it.id)}" aria-label="Marcar pendiente">${chk(true)}</button><button class="nm" data-a="edit-shop" data-id="${esc(it.id)}"><b>${esc(it.name)}</b><small>${it.price ? esc(L.money(it.price)) : 'sin precio'}</small></button>${it.recurring ? `<button class="btn" data-a="shop-back" data-id="${esc(it.id)}">Volver a la lista</button>` : ''}</div>`).join('')}</div>` : ''}</section>` : '';
+  return `<header class="hdr"><div class="hdr-text"><div class="hdr-eyebrow">Listas</div><h1 class="hdr-title">Compras</h1></div></header>${listSelector()}
+  <section class="sec" style="margin-top:12px">${budget}</section>
+  <div class="btns" style="margin-top:0"><button class="btn pri" data-a="add-shop">${ico('plus')}Nuevo producto</button></div>
+  <section class="sec" style="margin-top:12px"><div class="sec-h">Por comprar<span class="sp"></span><span class="sub">en orden de prioridad</span></div><div class="stack">${rows}</div></section>${dn}`;
+}
+function shopSheet(id) {
+  const it = id ? S.getConfig().shopping.items.find((x) => x.id === id) : { name: '', price: 0, link: '', cat: 'otro', recurring: false };
+  if (!it) return;
+  openSheet(`<h2>${id ? 'Editar producto' : 'Nuevo producto'}</h2><form id="shopForm" data-id="${esc(id || '')}">
+    <label class="fld"><span>Nombre</span><input class="inp" name="name" required maxlength="80" value="${esc(it.name)}"></label>
+    <div class="time-grid"><label class="fld"><span>Precio (S/)</span><input class="inp" name="price" type="text" inputmode="decimal" autocomplete="off" placeholder="0.00" value="${it.price ? esc(String(it.price)) : ''}"></label><label class="fld"><span>Categoría</span><select class="inp" name="cat">${L.SHOP_CATS.map(([v, t]) => `<option value="${v}" ${it.cat === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div>
+    <label class="fld"><span>Link (opcional)</span><input class="inp" name="link" type="url" inputmode="url" placeholder="https://" value="${esc(it.link || '')}"></label>
+    <label class="chkline"><input type="checkbox" name="recurring" ${it.recurring ? 'checked' : ''}>Se compra seguido (recurrente)</label>
+    <div class="btns"><button class="btn pri" type="submit" style="flex:1">Guardar</button><button class="btn" type="button" data-a="close">Cancelar</button>${id ? `<button class="btn danger" type="button" data-a="del-shop" data-id="${esc(id)}">Borrar</button>` : ''}</div></form>`);
+}
+function movePending(arr, i, dir) { let j = i + dir; while (j >= 0 && j < arr.length && arr[j].bought) j += dir; if (j < 0 || j >= arr.length) return; [arr[i], arr[j]] = [arr[j], arr[i]]; }
+
 // ---------- vista HÁBITOS ----------
 function viewHabitos() {
   if (ui.habSub === 'all') return viewTodo();
+  if (ui.habSub === 'tasks') return viewTareas();
+  if (ui.habSub === 'shop') return viewCompras();
   const cfg = S.getConfig();
   const li = (h, i) => `<div class="li ${h.archived ? 'arch' : ''}"><button class="nm" data-a="edit-habit" data-id="${esc(h.id)}"><b>${esc(h.name)}</b><small>${BLOCKS.find((b) => b.id === h.block)?.name || ''} · ${esc(S.freqText(h))}${h.timesPerDay > 1 ? ' · ' + h.timesPerDay + ' veces' : ''}${h.optional ? ' · opcional' : ''}${h.archived ? ' · archivado' : ''}</small></button><button class="icobtn" data-a="hab-up" data-i="${i}" aria-label="Subir" ${i === 0 ? 'disabled' : ''}>${ico('up')}</button><button class="icobtn" data-a="hab-down" data-i="${i}" aria-label="Bajar" ${i === cfg.habits.length - 1 ? 'disabled' : ''}>${ico('down')}</button></div>`;
   const hs = BLOCKS.map((b) => {
@@ -486,8 +644,8 @@ function viewHabitos() {
     return `<section class="sec"><div class="sec-h"><span class="dot" style="--c:${b.color}"></span>${b.name}</div>${items.map(({ h, i }) => li(h, i)).join('')}</section>`;
   }).join('');
   const ms = cfg.meals.map((m, i) => `<div class="li"><button class="nm" data-a="edit-meal" data-id="${esc(m.id)}"><b>${esc(m.name)}</b><small>${m.kcal ? fmtN(m.kcal) + ' kcal' : 'sin kcal'}${m.optional ? ' · opcional' : ''}${m.note ? ' · ' + esc(m.note) : ''}</small></button><button class="icobtn" data-a="meal-up" data-i="${i}" ${i === 0 ? 'disabled' : ''} aria-label="Subir">${ico('up')}</button><button class="icobtn" data-a="meal-down" data-i="${i}" ${i === cfg.meals.length - 1 ? 'disabled' : ''} aria-label="Bajar">${ico('down')}</button></div>`).join('');
-  return `<header class="hdr"><div class="hdr-text"><div class="hdr-eyebrow">Editar</div><h1 class="hdr-title">Hábitos y comidas</h1></div></header>
-  <div class="btns" style="margin-top:0"><button class="btn pri" data-a="add-habit">${ico('plus')}Nuevo hábito</button><button class="btn" data-a="all">${ico('list')}Ver todas mis cosas</button></div>
+  return `<header class="hdr"><div class="hdr-text"><div class="hdr-eyebrow">Listas</div><h1 class="hdr-title">Hábitos y comidas</h1></div></header>${listSelector()}
+  <div class="btns"><button class="btn pri" data-a="add-habit">${ico('plus')}Nuevo hábito</button><button class="btn" data-a="all">${ico('list')}Ver todas mis cosas</button></div>
   ${hs}
   <section class="sec"><div class="sec-h"><span class="dot" style="--c:var(--ok)"></span>Comidas</div>${ms}<div class="btns"><button class="btn" data-a="add-meal">${ico('plus')}Nueva comida</button></div></section>`;
 }
@@ -512,7 +670,7 @@ function viewAjustes() {
   const stTxt = !info.configured ? 'Modo solo local (sin sincronizar).' : info.status === 'busy' ? 'Sincronizando…' : info.lastError ? `Error: ${info.lastError}` : info.lastOk ? `Última sincronización: ${new Date(info.lastOk).toLocaleString('es-PE')}` : 'Conectado, aún sin sincronizar.';
   const stCls = !info.configured ? '' : info.status === 'busy' ? 'busy' : info.lastError ? 'err' : info.lastOk ? 'ok' : '';
   const num = (label, id, val, step = 1) => `<label class="fld"><span>${label}</span><input class="inp" type="number" inputmode="numeric" min="0" step="${step}" data-c="cfg" data-f="${id}" value="${esc(val)}"></label>`;
-  const tm = (label, id, val) => `<label class="fld"><span>${label}</span><input class="inp" type="time" data-c="cfg" data-f="${id}" value="${esc(val)}"></label>`;
+  const tm = (label, id, val) => dfield(label, 'time', 'cfg|' + id, val);
   return `<header class="hdr"><div class="hdr-text"><div class="hdr-eyebrow">Configuración</div><h1 class="hdr-title">Ajustes</h1></div></header>
   <section class="sec"><div class="sec-h">${ico('cloud', 'width="16" height="16"')}Sincronizar con Google Sheets</div><div class="card"><form id="syncForm"><input type="text" name="username" value="rutina-app" autocomplete="username" hidden><label class="fld"><span>Clave</span><div class="pw-wrap"><input class="inp" name="key" type="password" autocomplete="current-password" placeholder="Pega tu clave aquí" value="${esc(info.key)}"><button class="pw-eye" type="button" data-a="pw-toggle" aria-label="Mostrar clave">${ico('eye', 'width="20" height="20"')}</button></div></label><details style="margin-top:10px"><summary class="tiny">Avanzado: URL del Apps Script</summary><label class="fld" style="margin-top:8px"><span>URL (termina en /exec)</span><input class="inp" name="url" type="url" inputmode="url" value="${esc(info.url)}"></label></details><div class="btns"><button class="btn pri" type="submit">Guardar</button><button class="btn" type="button" data-a="sync-test">Probar conexión</button><button class="btn" type="button" data-a="sync-now">Sincronizar ahora</button></div></form><div class="status ${stCls}"><i></i><span>${esc(stTxt)}</span></div>${info.configured && info.pending ? `<p class="tiny" style="margin-top:6px">${info.pending} cambio(s) pendiente(s) de enviar.</p>` : ''}</div><p class="tiny" style="margin:8px 2px 0">La clave se guarda en este dispositivo. Si Chrome te ofrece guardarla, acepta: así en tus otros dispositivos se rellena sola.</p></section>
   <section class="sec"><div class="sec-h">Metas</div><div class="card"><div class="time-grid">${num('Agua al día (ml)', 'waterGoalMl', cfg.waterGoalMl, 50)}${num('Máx. ml por hora', 'waterMaxPerHourMl', cfg.waterMaxPerHourMl, 50)}${num('Meta de kcal', 'kcalGoal', cfg.kcalGoal, 50)}${num('Melatonina: noches seguidas', 'melatonin.maxConsecutive', cfg.melatonin.maxConsecutive)}</div></div></section>
@@ -561,7 +719,7 @@ function habitSheet(id) {
     <label class="fld"><span>Veces al día</span><input class="inp" name="times" type="number" inputmode="numeric" min="1" max="20" value="${esc(h.timesPerDay || 1)}"></label>
     <label class="chkline"><input type="checkbox" name="optional" ${h.optional ? 'checked' : ''}>Es opcional</label>
     <label class="chkline"><input type="checkbox" name="archived" ${h.archived ? 'checked' : ''}>Archivado (oculto en Hoy)</label>
-    <div class="btns"><button class="btn pri" type="submit" style="flex:1">Guardar</button><button class="btn" type="button" data-a="close">Cancelar</button>${id ? '<button class="btn danger" type="button" data-a="del-habit" data-id="' + esc(id) + '">Borrar</button>' : ''}</div></form>`);
+    <div class="btns"><button class="btn pri" type="submit" style="flex:1">Guardar</button><button class="btn" type="button" data-a="close">Cancelar</button>${id ? `<button class="btn" type="button" data-a="gcal-habit" data-id="${esc(id)}">${ico('bell')}Recordatorio</button>` : ''}${id ? '<button class="btn danger" type="button" data-a="del-habit" data-id="' + esc(id) + '">Borrar</button>' : ''}</div></form>`);
 }
 
 function mealSheet(id) {
@@ -573,11 +731,33 @@ function mealSheet(id) {
     <div class="time-grid">${num('Calorías (kcal)', 'kcal', m.kcal)}${num('Proteína (g)', 'protein', m.protein)}${num('Carbohidratos (g)', 'carbs', m.carbs)}${num('Grasa (g)', 'fat', m.fat)}</div>
     <label class="fld"><span>Nota (ej. estimado, por completar)</span><input class="inp" name="note" maxlength="30" value="${esc(m.note || '')}"></label>
     <label class="chkline"><input type="checkbox" name="optional" ${m.optional ? 'checked' : ''}>Es opcional (suma al total, no resta)</label>
-    <div class="btns"><button class="btn pri" type="submit" style="flex:1">Guardar</button><button class="btn" type="button" data-a="close">Cancelar</button>${id ? '<button class="btn danger" type="button" data-a="del-meal" data-id="' + esc(id) + '">Borrar</button>' : ''}</div></form>`);
+    <div class="btns"><button class="btn pri" type="submit" style="flex:1">Guardar</button><button class="btn" type="button" data-a="close">Cancelar</button>${id ? `<button class="btn" type="button" data-a="gcal-meal" data-id="${esc(id)}">${ico('bell')}Recordatorio</button>` : ''}${id ? '<button class="btn danger" type="button" data-a="del-meal" data-id="' + esc(id) + '">Borrar</button>' : ''}</div></form>`);
 }
 
 function waterSheet() {
   openSheet(`<h2>Agua personalizada</h2><form id="waterForm"><label class="fld"><span>Mililitros</span><input class="inp" name="ml" type="number" inputmode="numeric" min="1" max="3000" step="10" required placeholder="330"></label><div class="btns"><button class="btn pri" type="submit" style="flex:1">Añadir</button><button class="btn" type="button" data-a="close">Cancelar</button></div></form>`);
+}
+
+// ---------- Google Calendar ----------
+const BLOCK_TIME = { manana: '09:00', tarde: '15:00', noche: '22:00' };
+function gcalSheet(p) {
+  ui.gcal = p;
+  const rep = p.rrule ? '<p class="tiny">Se repite según su frecuencia.</p>' : '';
+  openSheet(`<h2>Recordatorio en Google Calendar</h2><p class="muted small" style="margin:-8px 0 4px">${esc(p.title)}</p><form id="gcalForm"><label class="fld"><span>Hora</span><input class="inp" name="time" type="time" value="${esc(p.time || '')}"></label><p class="tiny">Sin hora, se crea un evento de todo el día.</p>${rep}<div class="btns"><button class="btn pri" type="submit" style="flex:1">${ico('bell')}Abrir Google Calendar</button><button class="btn" type="button" data-a="close">Cancelar</button></div></form>`);
+}
+function gcalHabit(id) {
+  const h = S.getConfig().habits.find((x) => x.id === id); if (!h) return;
+  const f = h.freq || { type: 'daily' }, today = S.todayKey();
+  gcalSheet({ title: h.name, details: 'Rutina diaria', date: f.type === 'weekdays' ? L.firstMatchingDay(today, f.days) : today, time: BLOCK_TIME[h.block] || '09:00', rrule: L.rruleFor(f) });
+}
+function gcalMeal(id) {
+  const m = S.getConfig().meals.find((x) => x.id === id); if (!m) return;
+  gcalSheet({ title: m.name, details: 'Rutina diaria', date: S.todayKey(), time: '13:00', rrule: L.rruleFor({ type: 'daily' }) });
+}
+function gcalTask(id) {
+  const t = S.getConfig().tasks.find((x) => x.id === id); if (!t) return;
+  const today = S.todayKey(), due = L.taskEffDue(t);
+  gcalSheet({ title: t.title, details: 'Rutina diaria', date: due && due > today ? due : today, time: '', rrule: '' });
 }
 
 // ---------- acciones ----------
@@ -649,6 +829,31 @@ function onClick(e) {
     case 'del-gex': if (confirm('¿Borrar este ejercicio? Si solo quieres ocultarlo, mejor archívalo.')) { S.updateConfig((c) => { c.gym.exercises = c.gym.exercises.filter((e) => e.id !== id); }); closeSheet(); } break;
     case 'gex-up': case 'gex-down': S.updateConfig((c) => moveInGroup(c.gym.exercises, Number(el.dataset.i), a === 'gex-up' ? -1 : 1)); break;
     case 'close': closeSheet(); break;
+    case 'shop-buy': S.updateConfig((c) => { const it = c.shopping.items.find((x) => x.id === id); if (!it) return; it.bought = !it.bought; it.boughtAt = it.bought ? Date.now() : null; }); break;
+    case 'shop-back': S.updateConfig((c) => { const it = c.shopping.items.find((x) => x.id === id); if (it) { it.bought = false; it.boughtAt = null; } }); break;
+    case 'shop-up': case 'shop-down': S.updateConfig((c) => movePending(c.shopping.items, Number(el.dataset.i), a === 'shop-up' ? -1 : 1)); break;
+    case 'shop-done-toggle': ui.shopDone = !ui.shopDone; render(); break;
+    case 'add-shop': shopSheet(null); break;
+    case 'edit-shop': shopSheet(id); break;
+    case 'del-shop': if (confirm('¿Borrar este producto?')) { S.updateConfig((c) => { c.shopping.items = c.shopping.items.filter((x) => x.id !== id); }); closeSheet(); } break;
+    case 'gcal-habit': gcalHabit(id); break;
+    case 'gcal-meal': gcalMeal(id); break;
+    case 'gcal-task': gcalTask(id); break;
+    case 'gcal-water': gcalSheet({ title: `Tomar agua (${fmtN(Number(el.dataset.ml))} ml)`, details: 'Rutina diaria', date: S.todayKey(), time: S.fmtMin(Number(el.dataset.min)), rrule: L.rruleFor({ type: 'daily' }) }); break;
+    case 'gcal-gym': gcalSheet({ title: 'Ir al gym', details: 'Rutina diaria', date: S.todayKey(), time: '', rrule: '' }); break;
+    case 'lsub': ui.habSub = el.dataset.v === 'tasks' ? 'tasks' : el.dataset.v === 'shop' ? 'shop' : 'list'; render(); window.scrollTo(0, 0); break;
+    case 'task-done': taskDone(id); break;
+    case 'task-tom': taskPostpone(id); break;
+    case 'add-task': taskSheet(null); break;
+    case 'edit-task': taskSheet(id); break;
+    case 'del-task': if (confirm('¿Borrar esta tarea?')) { S.updateConfig((c) => { c.tasks = c.tasks.filter((t) => t.id !== id); }); closeSheet(); } break;
+    case 'task-done-toggle': ui.taskDone = !ui.taskDone; render(); break;
+    case 'dict-open': dictSheet(); break;
+    case 'dict-mic': dictMic(el); break;
+    case 'task-ropa': { const f = $('#taskForm'); if (f) { f.title.value = L.CHAIN_ROPA[0]; f.chain.value = L.CHAIN_ROPA.slice(1).join('\n'); f.twhen.value = 'date'; f.date.value = S.todayKey(); f.querySelector('[data-show=tdate]').classList.remove('hide'); } break; }
+    case 'task-to-habit': closeSheet(); habitSheet(null); break;
+    case 'draft-ok': commitDraft(el.dataset.dk); break;
+    case 'draft-no': delete ui.drafts[el.dataset.dk]; render(); break;
     case 'hab-up': case 'hab-down': S.updateConfig((c) => move(c.habits, Number(el.dataset.i), a === 'hab-up' ? -1 : 1)); break;
     case 'meal-up': case 'meal-down': S.updateConfig((c) => move(c.meals, Number(el.dataset.i), a === 'meal-up' ? -1 : 1)); break;
     case 'del-habit': if (confirm('¿Borrar este hábito? Su historial deja de mostrarse. Si solo quieres ocultarlo, mejor archívalo.')) { S.updateConfig((c) => { c.habits = c.habits.filter((h) => h.id !== id); }); closeSheet(); } break;
@@ -682,6 +887,7 @@ function doExport() {
 
 function onChange(e) {
   const t = e.target, c = t.dataset && t.dataset.c, k = ui.date;
+  if (t.id === 'twhen') { const f = t.closest('form'); f.querySelector('[data-show=tdate]').classList.toggle('hide', t.value !== 'date'); return; }
   if (t.id === 'ftype') { const v = t.value; const f = t.closest('form'); f.querySelector('[data-show=weekdays]').classList.toggle('hide', v !== 'weekdays'); f.querySelector('[data-show=n]').classList.toggle('hide', !(v === 'perWeek' || v === 'everyN')); return; }
   if (t.id === 'impFile') {
     const file = t.files && t.files[0]; if (!file) return;
@@ -690,7 +896,14 @@ function onChange(e) {
     rd.readAsText(file); return;
   }
   if (!c) return;
-  if (c === 'sleep-bed' || c === 'sleep-wake') { S.updateDay(k, (d) => { d.sleep = d.sleep || {}; d.sleep[c === 'sleep-bed' ? 'bed' : 'wake'] = t.value; }); t.blur(); render(); return; }
+  if (c === 'draft') {
+    // solo guarda el borrador y muestra ✓/✕; nada de store, ni blur, ni render
+    const dk = t.dataset.dk, saved = t.dataset.saved || '';
+    ui.drafts[dk] = t.value;
+    const acts = t.parentElement.querySelector('.dact'); if (acts) acts.classList.toggle('hide', t.value === saved);
+    return;
+  }
+  if (c === 'shopbudget') { const v = L.parseMoney(t.value); S.updateConfig((cfg) => { cfg.shopping.budget = v; }); t.blur(); render(); return; }
   if (c === 'gymweek') { S.updateConfig((cfg) => { cfg.gym.week[t.dataset.f] = t.value; }); return; }
   if (c === 'cfg') {
     const path = t.dataset.f.split('.'), isTime = t.type === 'time';
@@ -719,6 +932,42 @@ function onSubmit(e) {
     S.updateConfig((c) => { if (id) { const e = c.gym.exercises.find((x) => x.id === id); if (e) Object.assign(e, data); } else c.gym.exercises.push({ id: uid(), label: '', slot: '', subs: [], ...data }); });
     closeSheet(); return;
   }
+  if (f.id === 'shopForm') {
+    const id = f.dataset.id, fd = new FormData(f), name = String(fd.get('name')).trim(); if (!name) return;
+    const data = { name, price: L.parseMoney(fd.get('price')), link: String(fd.get('link') || '').trim(), cat: String(fd.get('cat') || 'otro'), recurring: fd.has('recurring') };
+    S.updateConfig((c) => { if (id) { const it = c.shopping.items.find((x) => x.id === id); if (it) Object.assign(it, data); } else c.shopping.items.push({ id: uid(), bought: false, boughtAt: null, ...data }); });
+    closeSheet(); return;
+  }
+  if (f.id === 'gcalForm') {
+    const p = ui.gcal; if (!p) return;
+    const url = L.gcalUrl({ ...p, time: f.time.value, durMin: 15 });
+    window.open(url, '_blank', 'noopener'); closeSheet(); return;
+  }
+  if (f.id === 'dictForm') {
+    const list = L.parseDictation(f.txt.value); if (!list.length) { toast('Escribe qué tienes que hacer.'); return; }
+    const today = S.todayKey();
+    S.updateConfig((c) => { for (const title of list) c.tasks.push({ id: uid(), title, due: today, week: null, important: false, chain: [], doneAt: null, createdAt: Date.now(), firstDue: today }); });
+    if (rec) { try { rec.stop(); } catch (er) { /* noop */ } rec = null; }
+    closeSheet(); toast(list.length === 1 ? 'Tarea creada.' : list.length + ' tareas creadas.'); return;
+  }
+  if (f.id === 'taskForm') {
+    const id = f.dataset.id, fd = new FormData(f), title = String(fd.get('title')).trim(); if (!title) return;
+    const today = S.todayKey(), when = fd.get('twhen');
+    let due = null, week = null;
+    if (when === 'date') due = String(fd.get('date') || '') || today; else if (when === 'week') week = S.weekStart(today);
+    const chain = String(fd.get('chain') || '').split('\n').map((x) => x.trim()).filter(Boolean);
+    const eff = due || (week ? S.addDays(week, 6) : null);
+    S.updateConfig((c) => {
+      if (id) {
+        const t = c.tasks.find((x) => x.id === id); if (!t) return;
+        if (t.week !== week && when === 'week' && t.week) week = t.week; // no mover la semana si ya estaba en otra
+        Object.assign(t, { title, due, week, important: fd.has('important'), chain });
+        const e2 = due || (week ? S.addDays(week, 6) : null);
+        if (e2 && (!t.firstDue || e2 < t.firstDue)) t.firstDue = e2;
+      } else c.tasks.push({ id: uid(), title, due, week, important: fd.has('important'), chain, doneAt: null, createdAt: Date.now(), firstDue: eff });
+    });
+    closeSheet(); return;
+  }
   if (f.id === 'waterForm') { const ml = Math.round(Number(f.ml.value)); if (ml > 0) { addWater(ml); closeSheet(); } return; }
   if (f.id === 'habForm') {
     const id = f.dataset.id, fd = new FormData(f), ftype = fd.get('ftype');
@@ -743,7 +992,7 @@ const TABS = [
   { id: 'hoy', name: 'Hoy', icon: 'today' },
   { id: 'gym', name: 'Gym', icon: 'dumbbell' },
   { id: 'semana', name: 'Semana', icon: 'cal' },
-  { id: 'habitos', name: 'Hábitos', icon: 'list' },
+  { id: 'habitos', name: 'Listas', icon: 'list' },
   { id: 'ajustes', name: 'Ajustes', icon: 'gear' },
 ];
 function renderNav() {

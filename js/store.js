@@ -52,6 +52,10 @@ function normalize(s) {
     military: { ...dg.military, ...(ug.military || {}) },
     optional: { ...dg.optional, ...(ug.optional || {}) },
   };
+  // tareas y compras: datos viejos sin estos campos se llenan con los valores por defecto
+  if (!Array.isArray(out.config.tasks)) out.config.tasks = def.tasks;
+  const us = (out.config.shopping && typeof out.config.shopping === 'object') ? out.config.shopping : {};
+  out.config.shopping = { budget: Number(us.budget) || 0, items: Array.isArray(us.items) ? us.items : def.shopping.items };
   return out;
 }
 
