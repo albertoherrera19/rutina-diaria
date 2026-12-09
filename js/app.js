@@ -1,6 +1,7 @@
 // Rutina diaria - router de pestañas y render.
 import * as S from './store.js';
 import * as sync from './sync.js';
+import * as G from './gym.js';
 
 // ---------- iconos SVG inline ----------
 const P = {
@@ -36,6 +37,7 @@ const P = {
   gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>',
   today: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  dumbbell: '<path d="M6.5 6.5v11M17.5 6.5v11M3.5 9v6M20.5 9v6M6.5 12h11"/>',
   eyeoff: '<path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6C3.7 8.4 2 12 2 12s3.5 7 10 7a9.7 9.7 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
   f1: '<circle cx="12" cy="12" r="9"/><path d="M8.5 10h.01M15.5 10h.01M8.5 16c1-1.5 2.2-2 3.5-2s2.5.5 3.5 2"/>',
   f2: '<circle cx="12" cy="12" r="9"/><path d="M8.5 10h.01M15.5 10h.01M9 15.5c1-.8 2-1 3-1s2 .2 3 1"/>',
@@ -62,7 +64,7 @@ const dShort = new Intl.DateTimeFormat('es-PE', { weekday: 'short', day: 'numeri
 const dMon = new Intl.DateTimeFormat('es-PE', { day: 'numeric', month: 'short' });
 const uid = () => 'x' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
-const ui = { tab: 'hoy', date: S.todayKey(), followToday: true, weekAnchor: S.todayKey(), habSub: 'list', waterAll: false, pop: null, toast: '' };
+const ui = { tab: 'hoy', date: S.todayKey(), followToday: true, weekAnchor: S.todayKey(), habSub: 'list', waterAll: false, pop: null, toast: '', gymSheet: null, gymOpt: null };
 
 function toast(msg) {
   const el = document.createElement('div'); el.className = 'toast'; el.textContent = msg; document.body.appendChild(el);
@@ -91,7 +93,7 @@ function viewHoy() {
 }
 
 function hoyBody(k, day, cfg, isToday) {
-  return sleepSection(k, day, cfg) + melatoninSection(k, day, cfg) + BLOCKS.map((b) => blockSection(b, k)).join('') + mealsSection(k, cfg) + waterSection(k, cfg, isToday);
+  return sleepSection(k, day, cfg) + melatoninSection(k, day, cfg) + gymCard(k, day) + BLOCKS.map((b) => blockSection(b, k)).join('') + mealsSection(k, cfg) + waterSection(k, cfg, isToday);
 }
 
 function sleepSection(k, day, cfg) {
@@ -223,6 +225,215 @@ function schedSheet() {
   schedPreview($('#schedForm'));
 }
 
+// ---------- GIMNASIO ----------
+const genv = () => ({ gym: S.getConfig().gym, getDay: S.getDay, addDays: S.addDays, weekStart: S.weekStart, dow: S.dow, sleepMinutes: S.sleepMinutes, fmtDur: S.fmtDur });
+const newGym = () => ({ type: null, skipped: false, alloc: {}, military: null, extras: {}, subs: {}, sets: {}, done: false });
+// Dentro de S.updateDay: asegura la estructura del día de gym (tolera días viejos).
+function gx(d) {
+  const g = d.gym = d.gym || newGym();
+  g.alloc = g.alloc || {}; g.extras = g.extras || {}; g.subs = g.subs || {}; g.sets = g.sets || {};
+  if (g.military === undefined) g.military = null;
+  return g;
+}
+function gxType(d, k) { const g = gx(d); if (!g.type) g.type = G.suggestType(genv(), k).type; return g; }
+// Congela el reparto de rotación y el militar al empezar a registrar (así no cambian si editas otro día).
+function gxFreeze(d, k) {
+  const g = gxType(d, k);
+  if (g.type === 'upper') {
+    const env = genv();
+    for (const key of ['back', 'biceps']) if (!g.alloc[key]) g.alloc[key] = G.rotationFor(env, k, key).alloc;
+    if (g.military == null) g.military = G.militaryState(env, k, g).on;
+  }
+  return g;
+}
+const GROUPS = { upper: 'Upper', lower: 'Lower', abs: 'Abs', forearm: 'Antebrazo', 'calf-extra': 'Pantorrilla extra' };
+function relDay(k) {
+  const n = Math.round((S.parseKey(S.todayKey()) - S.parseKey(k)) / 86400000);
+  return n <= 0 ? 'hoy' : n === 1 ? 'ayer' : n < 14 ? `hace ${n} días` : `hace ${Math.round(n / 7)} sem`;
+}
+
+function gymCard(k, day) {
+  const g = day.gym || null;
+  if (g && g.skipped) return `<section class="sec"><button class="card gcard dim" data-tab="gym"><span class="item-ico" style="--c:var(--text-3)">${ico('dumbbell')}</span><span class="item-t"><span class="item-name">Gimnasio</span><span class="item-sub">No fuiste al gym</span></span>${ico('right')}</button></section>`;
+  const plan = G.dayPlan(genv(), k), t = plan.type;
+  const sub = plan.items.length ? `${plan.doneSets}/${plan.target} series · ${G.fmtTime(plan.minutes)}` : (t === 'rest' ? 'Día de descanso' : 'Sin ejercicios');
+  const pct = plan.target ? Math.round((plan.doneSets / plan.target) * 100) : 0;
+  return `<section class="sec"><div class="sec-h"><span class="dot" style="--c:var(--ok)"></span>Gimnasio</div><button class="card gcard ${g && g.done ? 'ok' : ''}" data-tab="gym" style="--c:var(--ok)"><span class="item-ico">${ico('dumbbell')}</span><span class="item-t"><span class="item-name">${G.TYPE_NAME[t] || 'Gimnasio'}${g && g.done ? ' · terminada' : ''}</span><span class="item-sub">${esc(sub)}</span></span>${ico('right')}</button>${plan.target ? `<div class="bar" style="--c:var(--ok);margin-top:6px"><i style="width:${pct}%"></i></div>` : ''}</section>`;
+}
+
+function rotCard(title, r) {
+  const chips = r.parts.map((p) => `<button class="gpart ${p.id === r.one ? 'one' : ''}" data-a="gym-one" data-key="${esc(r.key)}" data-id="${esc(p.id)}" aria-pressed="${p.id === r.one}"><b>${p.n}</b><span>${esc(p.label)}</span></button>`).join('');
+  const warn = r.warnings.map((w) => alertBox(esc(w))).join('');
+  return `<div class="card"><div class="row"><div class="grow"><b>${esc(title)}</b> <span class="muted small">· ${r.total} series hoy</span></div></div><div class="gparts" style="grid-template-columns:repeat(${Math.max(1, r.parts.length)},1fr)">${chips}</div><p class="tiny" style="margin-top:8px">Toca la parte que quieres hacer con 1 sola serie.</p><p class="small" style="margin-top:4px">${esc(r.weeklyText)}</p>${warn ? `<div style="margin-top:8px">${warn}</div>` : ''}</div>`;
+}
+
+function viewGym() {
+  const k = ui.date, today = S.todayKey(), isToday = k === today, env = genv(), day = S.getDay(k), g = day.gym || null;
+  const head = `<header class="hdr"><div class="hdr-text"><div class="hdr-eyebrow">${isToday ? 'Gimnasio · hoy' : 'Gimnasio'}</div><h1 class="hdr-title">${esc(dFull.format(S.parseKey(k)))}</h1></div><div class="dnav"><button class="icobtn" data-a="gym-prev" aria-label="Día anterior">${ico('left')}</button><button class="icobtn" data-a="gym-next" aria-label="Día siguiente" ${k >= today ? 'disabled' : ''}>${ico('right')}</button></div></header>`;
+  const banner = isToday ? '' : `<div class="banner">${ico('cal', 'width="20" height="20"')}<span>Estás viendo un día distinto de hoy.</span><button class="btn" data-a="go-today">Volver a hoy</button></div>`;
+  if (g && g.skipped) return head + banner + `<button class="gskip" data-a="gym-skip"><b>No fuiste al gym.</b><span>Toca para reabrir</span></button>`;
+  const plan = G.dayPlan(env, k), type = plan.type;
+  const chips = ['upper', 'lower', 'opt', 'rest'].map((t) => `<button class="gchip ${type === t ? 'on' : ''}" data-a="gym-type" data-v="${t}" aria-pressed="${type === t}">${G.TYPE_NAME[t]}${plan.suggested.type === t ? '<i class="gsug" title="Sugerido"></i>' : ''}</button>`).join('');
+  const sugTxt = plan.suggested.free ? `Hoy eliges Upper o Lower. Sugerido: <b>${G.TYPE_NAME[plan.suggested.type]}</b>.` : `Sugerido por tu plan: <b>${G.TYPE_NAME[plan.suggested.type]}</b>.`;
+  const warns = plan.warnings.map((w) => alertBox(esc(w), 'bad')).join('');
+  const pct = plan.target ? Math.round((plan.doneSets / plan.target) * 100) : 0;
+  const summary = plan.items.length ? `<div class="card" style="margin-top:8px"><div class="stats" style="margin-top:0"><div class="stat"><b>${plan.doneSets}/${plan.target}</b><span>series hechas</span></div><div class="stat"><b>${G.fmtTime(plan.minutes)}</b><span>tiempo estimado</span></div></div><div class="bar" style="--c:var(--ok);margin-top:10px"><i style="width:${pct}%"></i></div></div>` : '';
+  let blocks = '';
+  if (type === 'upper') {
+    const m = plan.mil, lat = plan.items.find((i) => i.ex.slot === 'lateral'), milEx = (env.gym.exercises || []).find((e) => e.slot === 'military' && !e.archived);
+    if (milEx) {
+      const cls = m.status === 'must' ? 'bad-t' : m.status === 'done' ? 'ok-t' : '';
+      blocks += `<div class="card"><div class="row"><div class="grow"><b>Press militar</b><div class="small ${cls}">${esc(m.text)}</div><div class="tiny">${m.done}/${m.need} esta semana${lat ? ` · laterales: ${lat.target} series` : ''}</div></div><button class="pill gtog ${m.on ? 'on' : ''}" data-a="gym-mil" aria-pressed="${m.on}">${chk(m.on)}${m.on ? 'Hoy sí' : 'Hoy no'}</button></div></div>`;
+    }
+    if (plan.rots.back && plan.rots.back.parts.length) blocks += rotCard('Espalda', plan.rots.back);
+    if (plan.rots.biceps && plan.rots.biceps.parts.length) blocks += rotCard('Bíceps', plan.rots.biceps);
+    blocks = `<section class="sec"><div class="sec-h">Rotación de la semana</div><div class="stack">${blocks}</div></section>`;
+  }
+  let list = '';
+  if (!plan.items.length) {
+    list = `<section class="sec"><div class="card muted">${type === 'rest' ? 'Día de descanso. A recuperar.' : 'No hay ejercicios para este día. Activa algún opcional abajo.'}</div></section>`;
+  } else {
+    let cur = null, buf = '';
+    const flush = () => { if (cur !== null) list += `<section class="sec"><div class="sec-h">${esc(cur)}</div><div class="stack">${buf}</div></section>`; buf = ''; };
+    for (const it of plan.items) {
+      const mu = it.ex.muscle || 'Otros';
+      if (mu !== cur) { flush(); cur = mu; }
+      const full = it.done >= it.target;
+      buf += `<button class="card gx ${full ? 'full' : ''}" data-a="gym-ex" data-id="${esc(it.ex.id)}"><span class="gx-t"><span class="item-name">${esc(it.active.name)}</span><span class="gx-p">${esc(it.active.part)}${it.active.sub ? ' · sustituto' : ''}</span><span class="gx-m">${it.target} ${it.target === 1 ? 'serie' : 'series'}${it.warm ? ' + calentamiento' : ''} · Descanso ${esc(G.fmtRest(it.ex.rest))}${it.ex.straps ? ' · straps' : ''}</span></span><span class="gx-n">${it.done}/${it.target}</span></button>`;
+    }
+    flush();
+  }
+  let opt = '';
+  if (type !== 'rest') {
+    const open = ui.gymOpt == null ? type === 'opt' : ui.gymOpt;
+    const OI = { abs: 'bolt', forearm: 'dumbbell', calfExtra: 'walk' };
+    const rows = open ? Object.keys(G.EXTRA_GROUP).map((f) => {
+      const c = G.extraCounter(env, k, f, g), on = plan.extras[f];
+      return `<button class="item gopt ${on ? 'on' : ''}" style="--c:var(--ok)" data-a="gym-extra" data-v="${f}" aria-pressed="${on}"><span class="item-ico">${ico(OI[f])}</span><span class="item-t"><span class="item-name">${esc(G.EXTRA_NAME[f])}</span><span class="item-sub">${esc(c.text)}</span>${c.warn ? `<span class="item-sub" style="color:var(--warn)">${esc(c.warn)}</span>` : ''}</span>${chk(on)}</button>`;
+    }).join('') : '';
+    opt = `<section class="sec"><button class="sec-h gtoggle" data-a="gym-opt" aria-expanded="${open}">Opcionales<span class="sp"></span>${ico(open ? 'up' : 'down', 'width="18" height="18"')}</button>${open ? `<div class="stack">${rows}</div>` : ''}</section>`;
+  }
+  const foot = type === 'rest' ? '' : `<div class="sec"><button class="btn ${g && g.done ? '' : 'pri'} block" data-a="gym-done">${g && g.done ? `${ico('check')}Terminada (toca para reabrir)` : 'Marcar sesión terminada'}</button><button class="btn ghost block" style="margin-top:8px" data-a="gym-skip">No fui al gym</button></div>`;
+  return head + banner + `<div class="gchips" role="group" aria-label="Tipo de día">${chips}</div><p class="tiny" style="margin:6px 2px 0">${sugTxt}</p>${warns ? `<div style="margin-top:10px">${warns}</div>` : ''}${summary}${blocks}${list}${opt}${foot}`;
+}
+
+// Hoja de un ejercicio
+function gymLiveInner(exId) {
+  const k = ui.date, env = genv(), ex = G.findEx(env, exId); if (!ex) return '';
+  const day = S.getDay(k), g = day.gym || null, active = G.activeOf(ex, g), rows = (g && g.sets && g.sets[active.key]) || [];
+  const last = G.lastSets(env, active.key, k);
+  let lastTxt;
+  if (last) {
+    const lu = last.unit || 'kg', cur = (rows.find((r) => !r.warm) || {}).unit || lu;
+    const sets = last.rows.map((r) => `${G.fmtW(r.w) || '—'} ${r.unit || 'kg'} × ${r.reps}`).join(' · ');
+    const conv = lu !== cur && last.rows[0] && last.rows[0].w != null ? ` Hoy en ${cur}: <b>${G.approx(last.rows[0].w, lu, cur)}</b>.` : '';
+    lastTxt = `<div class="alert info">${ico('info')}<div><b>Vez pasada (${relDay(last.k)}):</b> ${esc(sets)}${conv}</div></div>`;
+  } else lastTxt = `<div class="alert info">${ico('info')}<div>Sin registro previo de este ejercicio.</div></div>`;
+  const hints = G.setHints(env, ex, rows, last, day).map((h) => alertBox(esc(h.text), h.kind === 'bad' ? 'bad' : '')).join('');
+  return lastTxt + hints;
+}
+function gymExHtml(exId) {
+  const k = ui.date, env = genv(), ex = G.findEx(env, exId); if (!ex) return '<h2>Ejercicio no encontrado</h2>';
+  const day = S.getDay(k), g = day.gym || null, active = G.activeOf(ex, g), rows = (g && g.sets && g.sets[active.key]) || [];
+  let n = 0;
+  const rowsHtml = rows.map((r, i) => {
+    const lbl = r.warm ? 'Calent.' : `Serie ${++n}`;
+    return `<div class="gset ${r.warm ? 'warm' : ''}"><span class="gs-l">${lbl}</span><input class="inp" type="text" inputmode="decimal" autocomplete="off" data-c="gset" data-f="w" data-i="${i}" value="${esc(G.fmtW(r.w))}" placeholder="Peso" aria-label="Peso ${lbl}"><button class="gs-u" data-a="gset-unit" ${active.kgOnly ? 'disabled' : ''} aria-label="Cambiar unidad">${esc(r.unit || 'kg')}</button><input class="inp" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" data-c="gset" data-f="reps" data-i="${i}" value="${esc(r.reps == null ? '' : r.reps)}" placeholder="Reps" aria-label="Reps ${lbl}"><button class="icobtn" data-a="gset-del" data-i="${i}" aria-label="Quitar fila">${ico('minus')}</button></div>`;
+  }).join('');
+  const work = rows.filter((r) => !r.warm), strapsOn = work.length > 0 && work.every((r) => r.straps);
+  const curUnit = (rows[0] && rows[0].unit) || 'kg';
+  return `<h2>${esc(active.name)}</h2><p class="muted small" style="margin:-8px 0 4px">${esc(active.part)}${active.sub ? ' · sustituto de ' + esc(ex.name) : ''}</p><p class="small" style="margin-bottom:10px">Rango ${ex.repMin}–${ex.repMax} reps · Descanso ${esc(G.fmtRest(ex.rest))}${ex.warmup ? ' · con calentamiento' : ''}</p>
+  <div id="gymLive" class="stack">${gymLiveInner(exId)}</div>
+  <div class="gsets">${rowsHtml}</div>
+  <div class="btns"><button class="btn" data-a="gset-add">${ico('plus')}Serie</button>${active.kgOnly ? '' : `<button class="btn" data-a="gset-unit">Cambiar a ${curUnit === 'kg' ? 'lb' : 'kg'}</button>`}${ex.straps ? `<button class="btn ${strapsOn ? 'pri' : ''}" data-a="gset-straps" aria-pressed="${strapsOn}">Straps</button>` : ''}<button class="btn" data-a="gym-switch">Switch</button></div>
+  <div class="btns"><button class="btn pri" style="flex:1" data-a="close">Listo</button></div>`;
+}
+function gymSwitchHtml(exId) {
+  const env = genv(), ex = G.findEx(env, exId); if (!ex) return '';
+  const g = S.getDay(ui.date).gym, cur = G.activeOf(ex, g).key;
+  const opt = (id, name, part) => `<button class="li gsub ${cur === (id || ex.id) ? 'cur' : ''}" data-a="gym-sub-pick" data-id="${esc(id)}"><span class="nm"><b>${esc(name)}</b><small>${esc(part)}</small></span>${cur === (id || ex.id) ? ico('check') : ''}</button>`;
+  return `<h2>Cambiar ejercicio</h2><p class="muted small" style="margin:-8px 0 10px">Misma parte exacta del músculo: ${esc(ex.part)}.</p>${opt('', ex.name, ex.part)}${(ex.subs || []).map((s) => opt(s.id, s.name, s.part || ex.part)).join('')}<div class="btns"><button class="btn" data-a="gym-sub-add">${ico('plus')}Añadir sustituto</button><button class="btn" data-a="gym-ex-back">Volver</button></div>`;
+}
+function gymSubFormHtml(exId) {
+  const ex = G.findEx(genv(), exId); if (!ex) return '';
+  return `<h2>Nuevo sustituto</h2><form id="subForm" data-id="${esc(exId)}"><label class="fld"><span>Nombre</span><input class="inp" name="name" required maxlength="80" placeholder="Ej. Jalón unilateral en polea"></label><label class="fld"><span>Parte que trabaja</span><input class="inp" name="part" maxlength="80" value="${esc(ex.part)}"></label><label class="chkline"><input type="checkbox" name="kgOnly">Mancuernas (siempre en kg)</label><div class="btns"><button class="btn pri" type="submit" style="flex:1">Guardar y usar</button><button class="btn" type="button" data-a="gym-switch">Cancelar</button></div></form>`;
+}
+// Crea las filas del ejercicio (peso de la vez pasada, reps vacías) si aún no existen.
+function gymPrep(exId) {
+  const k = ui.date;
+  S.updateDay(k, (d) => {
+    const g = gxFreeze(d, k), env = genv(), ex = G.findEx(env, exId); if (!ex) return;
+    const active = G.activeOf(ex, g), it = G.dayPlan(env, k).items.find((i) => i.ex.id === exId);
+    if (!Array.isArray(g.sets[active.key]) || !g.sets[active.key].length) g.sets[active.key] = G.initialRows(env, k, ex, it ? it.target : ex.sets, active);
+  });
+}
+function gymOpenEx(exId) { gymPrep(exId); setSheet(gymExHtml(exId)); ui.gymSheet = exId; }
+// Cambia las filas del ejercicio abierto y refresca la hoja.
+function gymRows(fn) {
+  const k = ui.date, exId = ui.gymSheet; if (!exId) return;
+  S.updateDay(k, (d) => {
+    const g = gx(d), ex = G.findEx(genv(), exId); if (!ex) return;
+    const a = G.activeOf(ex, g); g.sets[a.key] = g.sets[a.key] || [];
+    fn(g.sets[a.key], ex, a);
+  });
+  setSheet(gymExHtml(exId));
+}
+function gymSetInput(t) {
+  const i = Number(t.dataset.i), f = t.dataset.f, exId = ui.gymSheet; if (!exId) return;
+  const raw = t.value.trim().replace(',', '.');
+  let v = raw === '' ? null : Number(raw); if (v != null && !isFinite(v)) v = null;
+  if (f === 'reps' && v != null) v = Math.max(0, Math.round(v));
+  S.updateDay(ui.date, (d) => {
+    const g = gx(d), ex = G.findEx(genv(), exId); if (!ex) return;
+    const row = (g.sets[G.activeOf(ex, g).key] || [])[i]; if (!row) return;
+    row[f] = v;
+    if (g.type == null) g.type = G.suggestType(genv(), ui.date).type;
+  });
+  const live = $('#gymLive'); if (live) live.innerHTML = gymLiveInner(exId);
+}
+
+// ---------- resumen de gym en SEMANA ----------
+function gymWeek(start) {
+  const sm = G.weekSummary(genv(), start);
+  const mus = Object.entries(sm.muscles).sort((a, b) => b[1] - a[1]);
+  const rows = mus.map(([m, n]) => `<div class="hrow"><span class="nm">${esc(m)}</span><span class="v">${n} ${n === 1 ? 'serie' : 'series'}</span></div>`).join('');
+  const miss = sm.missing.length ? `<div class="wchips" style="margin-top:10px">${sm.missing.map((m) => `<span class="tag est">${esc(m)}</span>`).join('')}</div>` : '';
+  const skipped = sm.skipped.length ? `<p class="small muted" style="margin-top:10px">No fuiste: ${sm.skipped.map((d) => esc(dShort.format(S.parseKey(d)))).join(', ')}.</p>` : '';
+  return `<section class="sec"><div class="sec-h"><span class="dot" style="--c:var(--ok)"></span>Gimnasio</div><div class="stats" style="margin-top:0"><div class="stat"><b>${sm.upper}/${sm.upperPlan}</b><span>días Upper</span></div><div class="stat"><b>${sm.lower}/${sm.lowerPlan}</b><span>días Lower</span></div></div><div class="card" style="margin-top:8px;padding-top:4px;padding-bottom:${mus.length || miss ? '14px' : '4px'}">${rows || '<p class="muted small" style="padding:10px 0">Aún no hay series registradas.</p>'}${sm.missing.length ? `<div class="small muted" style="margin-top:10px">Lo que falta:</div>${miss}` : ''}${skipped}</div></section>`;
+}
+
+// ---------- ajustes de gym ----------
+function gymSettings(cfg) {
+  const gc = cfg.gym, exs = gc.exercises;
+  const dn = [[1, 'Lunes'], [2, 'Martes'], [3, 'Miércoles'], [4, 'Jueves'], [5, 'Viernes'], [6, 'Sábado'], [0, 'Domingo']];
+  const opts = [['upper', 'Upper'], ['lower', 'Lower'], ['opt', 'Opcionales'], ['free', 'Upper o Lower (eliges)'], ['rest', 'Descanso']];
+  const plan = dn.map(([d, n]) => `<label class="fld"><span>${n}</span><select class="inp" data-c="gymweek" data-f="${d}">${opts.map(([v, t]) => `<option value="${v}" ${gc.week[d] === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>`).join('');
+  const lists = Object.keys(GROUPS).map((grp) => {
+    const items = exs.map((e, i) => ({ e, i })).filter(({ e }) => e.group === grp);
+    if (!items.length) return '';
+    const hasPrev = (i) => exs.slice(0, i).some((x) => x.group === grp), hasNext = (i) => exs.slice(i + 1).some((x) => x.group === grp);
+    return `<div class="sec-h" style="margin-top:14px">${GROUPS[grp]}</div>` + items.map(({ e, i }) => `<div class="li ${e.archived ? 'arch' : ''}"><button class="nm" data-a="edit-gex" data-id="${esc(e.id)}"><b>${esc(e.name)}</b><small>${esc(e.muscle || '')} · ${e.sets} series · ${e.repMin}–${e.repMax} reps · ${esc(G.fmtRest(e.rest))}${e.archived ? ' · archivado' : ''}</small></button><button class="icobtn" data-a="gex-up" data-i="${i}" ${hasPrev(i) ? '' : 'disabled'} aria-label="Subir">${ico('up')}</button><button class="icobtn" data-a="gex-down" data-i="${i}" ${hasNext(i) ? '' : 'disabled'} aria-label="Bajar">${ico('down')}</button></div>`).join('');
+  }).join('');
+  return `<section class="sec"><div class="sec-h"><span class="dot" style="--c:var(--ok)"></span>Gimnasio</div><div class="card"><div class="small muted" style="margin-bottom:8px">Plan semanal</div><div class="time-grid">${plan}</div></div><div class="card" style="margin-top:10px"><div class="small muted">Ejercicios</div>${lists}<div class="btns"><button class="btn" data-a="add-gex">${ico('plus')}Nuevo ejercicio</button></div><p class="tiny" style="margin-top:10px">Pendiente: manda fotos de las máquinas para identificarlas.</p></div></section>`;
+}
+function gexSheet(id) {
+  const gc = S.getConfig().gym;
+  const e = id ? gc.exercises.find((x) => x.id === id) : { id: '', name: '', muscle: '', part: '', group: 'upper', sets: 2, warmup: false, rest: 180, repMin: 4, repMax: 8, unit: 'kg', straps: false, kgOnly: false, archived: false };
+  if (!e) return;
+  const num = (l, n, v, st = 1, mode = 'numeric') => `<label class="fld"><span>${l}</span><input class="inp" name="${n}" type="number" inputmode="${mode}" min="0" step="${st}" value="${esc(v)}"></label>`;
+  openSheet(`<h2>${id ? 'Editar ejercicio' : 'Nuevo ejercicio'}</h2><form id="gexForm" data-id="${esc(id || '')}">
+    <label class="fld"><span>Nombre</span><input class="inp" name="name" required maxlength="80" value="${esc(e.name)}"></label>
+    <div class="time-grid"><label class="fld"><span>Músculo</span><input class="inp" name="muscle" maxlength="30" value="${esc(e.muscle)}"></label><label class="fld"><span>Tipo de día</span><select class="inp" name="group">${Object.entries(GROUPS).map(([v, t]) => `<option value="${v}" ${e.group === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div>
+    <label class="fld"><span>Parte / cabeza que trabaja</span><input class="inp" name="part" maxlength="80" value="${esc(e.part)}"></label>
+    <div class="time-grid">${num('Series efectivas', 'sets', e.sets)}${num('Descanso (min)', 'rest', (e.rest || 180) / 60, 0.5, 'decimal')}${num('Reps mín.', 'repMin', e.repMin)}${num('Reps máx.', 'repMax', e.repMax)}</div>
+    <label class="fld"><span>Unidad</span><select class="inp" name="unit"><option value="kg" ${e.unit === 'kg' ? 'selected' : ''}>kg</option><option value="lb" ${e.unit === 'lb' ? 'selected' : ''}>lb</option></select></label>
+    <label class="chkline"><input type="checkbox" name="warmup" ${e.warmup ? 'checked' : ''}>Lleva calentamiento</label>
+    <label class="chkline"><input type="checkbox" name="straps" ${e.straps ? 'checked' : ''}>Usa straps</label>
+    <label class="chkline"><input type="checkbox" name="kgOnly" ${e.kgOnly ? 'checked' : ''}>Mancuernas (siempre kg)</label>
+    <label class="chkline"><input type="checkbox" name="archived" ${e.archived ? 'checked' : ''}>Archivado (oculto en el gym)</label>
+    <div class="btns"><button class="btn pri" type="submit" style="flex:1">Guardar</button><button class="btn" type="button" data-a="close">Cancelar</button>${id ? '<button class="btn danger" type="button" data-a="del-gex" data-id="' + esc(id) + '">Borrar</button>' : ''}</div></form>`);
+}
+
 // ---------- vista SEMANA ----------
 function viewSemana() {
   const start = S.weekStart(ui.weekAnchor), today = S.todayKey();
@@ -261,7 +472,7 @@ function viewSemana() {
   <div class="wnav"><button class="icobtn" data-a="week-prev" aria-label="Semana anterior">${ico('left')}</button><div class="t small muted">Toca un día para verlo o editarlo</div><button class="icobtn" data-a="week-next" aria-label="Semana siguiente" ${nextDisabled ? 'disabled' : ''}>${ico('right')}</button></div>
   <div class="week">${cells}</div>
   <section class="sec"><div class="sec-h">Resumen</div><div class="stats" style="margin-top:0"><div class="stat"><b>${avgSleep}</b><span>sueño promedio</span></div><div class="stat"><b>${avgQ}</b><span>calidad (de 5)</span></div><div class="stat"><b>${avgW}</b><span>agua promedio</span></div><div class="stat"><b>${mel}</b><span>noches de melatonina</span></div></div></section>
-  <section class="sec"><div class="sec-h">Hábitos de la semana</div><div class="card" style="padding-top:4px;padding-bottom:4px">${rows || '<p class="muted small" style="padding:10px 0">Aún no hay datos.</p>'}</div></section>`;
+  <section class="sec"><div class="sec-h">Hábitos de la semana</div><div class="card" style="padding-top:4px;padding-bottom:4px">${rows || '<p class="muted small" style="padding:10px 0">Aún no hay datos.</p>'}</div></section>${gymWeek(start)}`;
 }
 
 // ---------- vista HÁBITOS ----------
@@ -306,6 +517,7 @@ function viewAjustes() {
   <section class="sec"><div class="sec-h">${ico('cloud', 'width="16" height="16"')}Sincronizar con Google Sheets</div><div class="card"><form id="syncForm"><input type="text" name="username" value="rutina-app" autocomplete="username" hidden><label class="fld"><span>Clave</span><div class="pw-wrap"><input class="inp" name="key" type="password" autocomplete="current-password" placeholder="Pega tu clave aquí" value="${esc(info.key)}"><button class="pw-eye" type="button" data-a="pw-toggle" aria-label="Mostrar clave">${ico('eye', 'width="20" height="20"')}</button></div></label><details style="margin-top:10px"><summary class="tiny">Avanzado: URL del Apps Script</summary><label class="fld" style="margin-top:8px"><span>URL (termina en /exec)</span><input class="inp" name="url" type="url" inputmode="url" value="${esc(info.url)}"></label></details><div class="btns"><button class="btn pri" type="submit">Guardar</button><button class="btn" type="button" data-a="sync-test">Probar conexión</button><button class="btn" type="button" data-a="sync-now">Sincronizar ahora</button></div></form><div class="status ${stCls}"><i></i><span>${esc(stTxt)}</span></div>${info.configured && info.pending ? `<p class="tiny" style="margin-top:6px">${info.pending} cambio(s) pendiente(s) de enviar.</p>` : ''}</div><p class="tiny" style="margin:8px 2px 0">La clave se guarda en este dispositivo. Si Chrome te ofrece guardarla, acepta: así en tus otros dispositivos se rellena sola.</p></section>
   <section class="sec"><div class="sec-h">Metas</div><div class="card"><div class="time-grid">${num('Agua al día (ml)', 'waterGoalMl', cfg.waterGoalMl, 50)}${num('Máx. ml por hora', 'waterMaxPerHourMl', cfg.waterMaxPerHourMl, 50)}${num('Meta de kcal', 'kcalGoal', cfg.kcalGoal, 50)}${num('Melatonina: noches seguidas', 'melatonin.maxConsecutive', cfg.melatonin.maxConsecutive)}</div></div></section>
   <section class="sec"><div class="sec-h">Horario de sueño</div><div class="card"><div class="time-grid">${tm('Despertar desde', 'sleep.wakeFrom', cfg.sleep.wakeFrom)}${tm('Despertar hasta', 'sleep.wakeTo', cfg.sleep.wakeTo)}${tm('Dormir desde', 'sleep.bedFrom', cfg.sleep.bedFrom)}${tm('Dormir hasta', 'sleep.bedTo', cfg.sleep.bedTo)}</div></div></section>
+  ${gymSettings(cfg)}
   <section class="sec"><div class="sec-h">Copia de seguridad</div><div class="card"><div class="btns" style="margin-top:0"><button class="btn" data-a="export">Exportar JSON</button><button class="btn" data-a="import">Importar JSON</button></div><input type="file" id="impFile" accept="application/json,.json" class="hide"><p class="tiny" style="margin-top:8px">Importar reemplaza los datos de este dispositivo.</p></div></section>
   <p class="foot">Rutina diaria · tus datos viven en este dispositivo</p>`;
 }
@@ -318,9 +530,15 @@ function openSheet(html) {
   sheetEl.innerHTML = `<div class="sheet" role="dialog" aria-modal="true">${html}</div>`;
   sheetEl.addEventListener('click', (e) => { if (e.target === sheetEl) closeSheet(); });
   document.body.appendChild(sheetEl);
-  const f = sheetEl.querySelector('input:not([type=checkbox]):not([type=radio])'); if (f && f.type !== 'time') setTimeout(() => f.focus(), 50);
+  const f = sheetEl.querySelector('input:not([type=checkbox]):not([type=radio])'); if (f && f.type !== 'time' && !matchMedia('(pointer: coarse)').matches) setTimeout(() => f.focus(), 50);
 }
-function closeSheet() { if (sheetEl) { sheetEl.remove(); sheetEl = null; } }
+function closeSheet() { if (sheetEl) { sheetEl.remove(); sheetEl = null; } ui.gymSheet = null; }
+// Reemplaza el contenido de la hoja abierta (conserva el scroll); si no hay, la abre.
+function setSheet(html) {
+  if (!sheetEl) { openSheet(html); return; }
+  const sh = sheetEl.querySelector('.sheet'), st = sh.scrollTop;
+  sh.innerHTML = html; sh.scrollTop = st;
+}
 
 function habitSheet(id) {
   const cfg = S.getConfig();
@@ -372,6 +590,12 @@ function addWater(ml) {
     if (S.waterLastHour(k) > mx) { const ok = S.waterNextOk(k, mx); toast(`Ojo: pasaste ${mx} ml en 1 hora.${ok ? ' Vuelve a tomar desde las ' + S.fmtMin(ok.getHours() * 60 + ok.getMinutes()) + '.' : ''}`); }
   }
 }
+function moveInGroup(arr, i, dir) { const grp = arr[i].group; let j = i + dir; while (j >= 0 && j < arr.length && arr[j].group !== grp) j += dir; if (j < 0 || j >= arr.length) return; [arr[i], arr[j]] = [arr[j], arr[i]]; }
+function gymPickSub(subId) {
+  const exId = ui.gymSheet; if (!exId) return;
+  S.updateDay(ui.date, (d) => { const g = gx(d); if (subId) g.subs[exId] = subId; else delete g.subs[exId]; });
+  gymPrep(exId); setSheet(gymExHtml(exId));
+}
 function move(arr, i, dir) { const j = i + dir; if (j < 0 || j >= arr.length) return; [arr[i], arr[j]] = [arr[j], arr[i]]; }
 
 function onClick(e) {
@@ -403,6 +627,27 @@ function onClick(e) {
     case 'edit-habit': habitSheet(id); break;
     case 'add-meal': mealSheet(null); break;
     case 'edit-meal': mealSheet(id); break;
+    case 'gym-prev': case 'gym-next': ui.date = S.addDays(k, a === 'gym-prev' ? -1 : 1); ui.followToday = ui.date === S.todayKey(); render(); break;
+    case 'gym-type': S.updateDay(k, (d) => { gx(d).type = el.dataset.v; }); break;
+    case 'gym-skip': S.updateDay(k, (d) => { const g = gx(d); g.skipped = !g.skipped; }); break;
+    case 'gym-one': S.updateDay(k, (d) => { const g = gxType(d, k); g.alloc[el.dataset.key] = G.rotationFor(genv(), k, el.dataset.key, id).alloc; }); break;
+    case 'gym-mil': S.updateDay(k, (d) => { const g = gxType(d, k); g.military = !G.militaryState(genv(), k, g).on; }); break;
+    case 'gym-extra': S.updateDay(k, (d) => { const g = gxType(d, k), f = el.dataset.v; g.extras[f] = !G.effExtras(g, g.type)[f]; }); break;
+    case 'gym-opt': ui.gymOpt = !(ui.gymOpt == null ? G.dayPlan(genv(), k).type === 'opt' : ui.gymOpt); render(); break;
+    case 'gym-done': S.updateDay(k, (d) => { const g = gxFreeze(d, k); g.done = !g.done; }); break;
+    case 'gym-ex': gymOpenEx(id); break;
+    case 'gset-add': gymRows((rows) => { const l = rows[rows.length - 1]; rows.push({ w: l ? l.w : null, unit: l ? l.unit : 'kg', reps: null, warm: false, straps: l ? !!l.straps : false }); }); break;
+    case 'gset-del': gymRows((rows) => { rows.splice(Number(el.dataset.i), 1); }); break;
+    case 'gset-unit': gymRows((rows) => { const to = ((rows[0] && rows[0].unit) || 'kg') === 'kg' ? 'lb' : 'kg'; for (const r of rows) { r.w = G.convertW(r.w, r.unit || 'kg', to); r.unit = to; } }); break;
+    case 'gset-straps': gymRows((rows) => { const w = rows.filter((r) => !r.warm), on = !w.every((r) => r.straps); for (const r of w) r.straps = on; }); break;
+    case 'gym-switch': setSheet(gymSwitchHtml(ui.gymSheet)); break;
+    case 'gym-sub-add': setSheet(gymSubFormHtml(ui.gymSheet)); break;
+    case 'gym-ex-back': setSheet(gymExHtml(ui.gymSheet)); break;
+    case 'gym-sub-pick': gymPickSub(id); break;
+    case 'add-gex': gexSheet(null); break;
+    case 'edit-gex': gexSheet(id); break;
+    case 'del-gex': if (confirm('¿Borrar este ejercicio? Si solo quieres ocultarlo, mejor archívalo.')) { S.updateConfig((c) => { c.gym.exercises = c.gym.exercises.filter((e) => e.id !== id); }); closeSheet(); } break;
+    case 'gex-up': case 'gex-down': S.updateConfig((c) => moveInGroup(c.gym.exercises, Number(el.dataset.i), a === 'gex-up' ? -1 : 1)); break;
     case 'close': closeSheet(); break;
     case 'hab-up': case 'hab-down': S.updateConfig((c) => move(c.habits, Number(el.dataset.i), a === 'hab-up' ? -1 : 1)); break;
     case 'meal-up': case 'meal-down': S.updateConfig((c) => move(c.meals, Number(el.dataset.i), a === 'meal-up' ? -1 : 1)); break;
@@ -446,6 +691,7 @@ function onChange(e) {
   }
   if (!c) return;
   if (c === 'sleep-bed' || c === 'sleep-wake') { S.updateDay(k, (d) => { d.sleep = d.sleep || {}; d.sleep[c === 'sleep-bed' ? 'bed' : 'wake'] = t.value; }); t.blur(); render(); return; }
+  if (c === 'gymweek') { S.updateConfig((cfg) => { cfg.gym.week[t.dataset.f] = t.value; }); return; }
   if (c === 'cfg') {
     const path = t.dataset.f.split('.'), isTime = t.type === 'time';
     const val = isTime ? t.value : Math.max(0, Number(t.value) || 0);
@@ -459,6 +705,19 @@ function onSubmit(e) {
   if (f.id === 'schedForm') {
     const sch = schedPreview(f); if (!sch) return;
     S.updateConfig((c) => { c.waterSchedule = sch; }); closeSheet(); toast('Horario guardado.'); return;
+  }
+  if (f.id === 'subForm') {
+    const exId = f.dataset.id, fd = new FormData(f), name = String(fd.get('name')).trim(); if (!name) return;
+    const sid = uid();
+    S.updateConfig((c) => { const ex = c.gym.exercises.find((x) => x.id === exId); if (!ex) return; ex.subs = ex.subs || []; ex.subs.push({ id: sid, name, part: String(fd.get('part') || '').trim() || ex.part, kgOnly: fd.has('kgOnly') }); });
+    ui.gymSheet = exId; gymPickSub(sid); return;
+  }
+  if (f.id === 'gexForm') {
+    const id = f.dataset.id, fd = new FormData(f), g = (k, def, min = 0) => Math.max(min, Number(String(fd.get(k)).replace(',', '.')) || def);
+    const repMin = Math.round(g('repMin', 4, 1)), kgOnly = fd.has('kgOnly');
+    const data = { name: String(fd.get('name')).trim() || 'Sin nombre', muscle: String(fd.get('muscle') || '').trim(), part: String(fd.get('part') || '').trim(), group: fd.get('group') || 'upper', sets: Math.round(g('sets', 2, 1)), warmup: fd.has('warmup'), rest: Math.round(g('rest', 3, 0.5) * 60), repMin, repMax: Math.max(repMin, Math.round(g('repMax', 8, 1))), unit: kgOnly ? 'kg' : (fd.get('unit') === 'lb' ? 'lb' : 'kg'), straps: fd.has('straps'), kgOnly, archived: fd.has('archived') };
+    S.updateConfig((c) => { if (id) { const e = c.gym.exercises.find((x) => x.id === id); if (e) Object.assign(e, data); } else c.gym.exercises.push({ id: uid(), label: '', slot: '', subs: [], ...data }); });
+    closeSheet(); return;
   }
   if (f.id === 'waterForm') { const ml = Math.round(Number(f.ml.value)); if (ml > 0) { addWater(ml); closeSheet(); } return; }
   if (f.id === 'habForm') {
@@ -482,6 +741,7 @@ function onSubmit(e) {
 // ---------- render ----------
 const TABS = [
   { id: 'hoy', name: 'Hoy', icon: 'today' },
+  { id: 'gym', name: 'Gym', icon: 'dumbbell' },
   { id: 'semana', name: 'Semana', icon: 'cal' },
   { id: 'habitos', name: 'Hábitos', icon: 'list' },
   { id: 'ajustes', name: 'Ajustes', icon: 'gear' },
@@ -493,7 +753,7 @@ function render() {
   const app = $('#app'); if (!app) return;
   let html = '';
   try {
-    html = ui.tab === 'hoy' ? viewHoy() : ui.tab === 'semana' ? viewSemana() : ui.tab === 'habitos' ? viewHabitos() : viewAjustes();
+    html = ui.tab === 'hoy' ? viewHoy() : ui.tab === 'gym' ? viewGym() : ui.tab === 'semana' ? viewSemana() : ui.tab === 'habitos' ? viewHabitos() : viewAjustes();
   } catch (err) { console.warn('render', err); html = '<p style="padding:24px">Algo salió mal al mostrar esta pantalla.</p>'; }
   app.innerHTML = html;
   renderNav();
@@ -503,6 +763,7 @@ function render() {
 function setTab(t) {
   if (t === 'hoy' && ui.tab === 'hoy') { ui.date = S.todayKey(); ui.followToday = true; }
   if (t === 'hoy' && ui.tab !== 'hoy' && ui.followToday) ui.date = S.todayKey();
+  if (t === 'gym' && ui.followToday) ui.date = S.todayKey();
   if (t === 'habitos') ui.habSub = 'list';
   if (t === 'semana') ui.weekAnchor = ui.date;
   ui.tab = t; render(); window.scrollTo(0, 0);
@@ -514,7 +775,7 @@ function init() {
   document.addEventListener('click', (e) => { const tab = e.target.closest('[data-tab]'); if (tab) { setTab(tab.dataset.tab); return; } onClick(e); });
   document.addEventListener('change', onChange);
   document.addEventListener('submit', onSubmit);
-  document.addEventListener('input', (e) => { const f = e.target.closest && e.target.closest('#schedForm'); if (f) schedPreview(f); });
+  document.addEventListener('input', (e) => { const t = e.target; if (t.dataset && t.dataset.c === 'gset') { gymSetInput(t); return; } const f = t.closest && t.closest('#schedForm'); if (f) schedPreview(f); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSheet(); });
   S.subscribe((kind) => { if (!isEditing()) render(); if (kind !== 'remote') sync.schedule(); });
   sync.onStatus(() => { if (ui.tab === 'ajustes' && !isEditing()) render(); });

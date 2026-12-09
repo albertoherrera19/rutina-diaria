@@ -32,7 +32,7 @@ let queue = new Set();
 const listeners = new Set();
 let saveTimer = null;
 
-function blankDay() { return { habits: {}, meals: {}, water: [], sleep: null, melatonin: null, skipped: false, updatedAt: 0 }; }
+function blankDay() { return { habits: {}, meals: {}, water: [], sleep: null, melatonin: null, skipped: false, gym: null, updatedAt: 0 }; }
 
 function normalize(s) {
   const def = defaultConfig();
@@ -42,6 +42,16 @@ function normalize(s) {
   out.config.waterSchedule = { ...def.waterSchedule, ...(out.config.waterSchedule || {}) };
   if (!Array.isArray(out.config.habits)) out.config.habits = def.habits;
   if (!Array.isArray(out.config.meals)) out.config.meals = def.meals;
+  // gimnasio: mezcla con los valores por defecto sin pisar lo del usuario
+  const dg = def.gym, ug = (out.config.gym && typeof out.config.gym === 'object') ? out.config.gym : {}, ur = ug.rotations || {};
+  out.config.gym = {
+    ...dg, ...ug,
+    week: { ...dg.week, ...(ug.week || {}) },
+    exercises: Array.isArray(ug.exercises) && ug.exercises.length ? ug.exercises : dg.exercises,
+    rotations: { back: { ...dg.rotations.back, ...(ur.back || {}) }, biceps: { ...dg.rotations.biceps, ...(ur.biceps || {}) } },
+    military: { ...dg.military, ...(ug.military || {}) },
+    optional: { ...dg.optional, ...(ug.optional || {}) },
+  };
   return out;
 }
 
