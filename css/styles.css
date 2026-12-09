@@ -269,3 +269,9 @@ svg { display: block; }
 .wslot-btn { flex: 1 1 100%; }
 .wchips { display: flex; flex-wrap: wrap; gap: 6px; }
 .wchips .tag { margin-left: 0; text-transform: none; letter-spacing: 0; font-size: 12px; }
+
+/* Mostrar/ocultar clave */
+.pw-wrap { position: relative; }
+.pw-wrap .inp { padding-right: 48px; }
+.pw-eye { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 40px; height: 40px; display: grid; place-items: center; border: 0; background: transparent; color: var(--text-2); border-radius: 10px; cursor: pointer; }
+.pw-eye:active { background: var(--line); }
