@@ -1,5 +1,6 @@
 // Estado, localStorage, fechas locales, cola de sincronización y cálculos de la rutina.
 import { defaultConfig } from './defaults.js';
+import * as F from './food.js';
 
 const KEY = 'rutina:v1';
 const QKEY = 'rutina:queue';
@@ -41,7 +42,13 @@ function normalize(s) {
   out.config.melatonin = { ...def.melatonin, ...(out.config.melatonin || {}) };
   out.config.waterSchedule = { ...def.waterSchedule, ...(out.config.waterSchedule || {}) };
   if (!Array.isArray(out.config.habits)) out.config.habits = def.habits;
-  if (!Array.isArray(out.config.meals)) out.config.meals = def.meals;
+  // comidas: alimentos, recetas, tiempos y metas (migra las comidas viejas sin pisar lo del usuario)
+  if (!Array.isArray(out.config.foods)) out.config.foods = def.foods;
+  if (!Array.isArray(out.config.recipes)) out.config.recipes = def.recipes;
+  out.config.meals = F.migrateMeals(out.config.meals);
+  out.config.goals = F.migrateGoals(s && s.config ? s.config : {});
+  delete out.config.kcalGoal;
+  out.config.hoyLayout = F.normalizeLayout(out.config.hoyLayout);
   // gimnasio: mezcla con los valores por defecto sin pisar lo del usuario
   const dg = def.gym, ug = (out.config.gym && typeof out.config.gym === 'object') ? out.config.gym : {}, ur = ug.rotations || {};
   out.config.gym = {
@@ -218,8 +225,9 @@ export function waterSlots(cfg) {
 export function waterExpected(goal) { const m = nowMin(); const f = Math.min(1, Math.max(0, (m - 8 * 60) / (14 * 60))); return Math.round(goal * f); }
 
 // ---------- comidas ----------
-export function mealState(k, id) { return ((getDay(k).meals || {})[id]) || { prepared: false, eaten: false }; }
-export function kcalEaten(k) { return state.config.meals.reduce((a, m) => (m.addsToTotal !== false && mealState(k, m.id).eaten ? a + (Number(m.kcal) || 0) : a), 0); }
+export function mealState(k, id) { const m = ((getDay(k).meals || {})[id]) || {}; return { prepared: false, eaten: false, recipe: null, ...m, extras: Array.isArray(m.extras) ? m.extras : [] }; }
+export function dayNutrition(k) { return F.dayTotals(state.config, getDay(k)); }
+export function kcalEaten(k) { return dayNutrition(k).eaten.kcal; }
 
 // ---------- progreso del día ----------
 export function dayProgress(k) {

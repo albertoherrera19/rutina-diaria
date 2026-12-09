@@ -1,5 +1,5 @@
 ﻿// Service worker: deja la app disponible sin internet. Rutas relativas (sirve en subrutas).
-const CACHE = 'rutina-v9';
+const CACHE = 'rutina-v10';
 const SHELL = [
   './',
   'index.html',
@@ -10,6 +10,7 @@ const SHELL = [
   'js/sync.js',
   'js/gym.js',
   'js/lists.js',
+  'js/food.js',
   'manifest.webmanifest',
   'icons/icon.svg',
 ];

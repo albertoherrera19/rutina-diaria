@@ -1,4 +1,5 @@
 ﻿// Hábitos y comidas iniciales. No hay datos personales: solo la plantilla de partida.
+import { defaultFoods, defaultRecipes, defaultMeals, defaultGoals, normalizeLayout } from './food.js';
 
 const daily = { type: 'daily' };
 
@@ -107,17 +108,14 @@ export function defaultConfig() {
       h('masaje-facial', 'Masaje facial', 'noche', 'heart', { optional: true, freq: { type: 'perWeek', n: 2 } }),
       h('basura', 'Sacar la basura', 'noche', 'trash', { optional: true, freq: { type: 'everyN', n: 2 } }),
     ],
-    meals: [
-      { id: 'm1', name: 'Batido 1', kcal: 0, protein: 0, carbs: 0, fat: 0, optional: false, addsToTotal: true, note: 'por completar' },
-      { id: 'm2', name: 'Batido 2', kcal: 0, protein: 0, carbs: 0, fat: 0, optional: false, addsToTotal: true, note: 'por completar' },
-      { id: 'm3', name: 'Fideos con 3 huevos', kcal: 0, protein: 0, carbs: 0, fat: 0, optional: false, addsToTotal: true, note: 'por completar' },
-      { id: 'm4', name: 'Arroz 300 g + pollo 150 g + 3 huevos', kcal: 1050, protein: 0, carbs: 0, fat: 0, optional: false, addsToTotal: true, note: 'estimado' },
-      { id: 'm5', name: 'Snack pre-entreno (ciabatta + plátano + miel)', kcal: 0, protein: 0, carbs: 0, fat: 0, optional: true, addsToTotal: true, note: 'por completar' },
-    ],
+    foods: defaultFoods(),
+    recipes: defaultRecipes(),
+    meals: defaultMeals(),
+    goals: defaultGoals(),
+    hoyLayout: normalizeLayout(null),
     waterGoalMl: 3000,
     waterMaxPerHourMl: 500,
     waterSchedule: { start: '08:00', end: '22:00', intervalMin: 150, doseMl: 500 },
-    kcalGoal: 3000,
     sleep: { wakeFrom: '08:00', wakeTo: '09:00', bedFrom: '22:30', bedTo: '00:00' },
     melatonin: { maxConsecutive: 2 },
     tasks: defaultTasks(),

@@ -3,6 +3,7 @@ import * as S from './store.js';
 import * as sync from './sync.js';
 import * as G from './gym.js';
 import * as L from './lists.js';
+import * as F from './food.js';
 
 // ---------- iconos SVG inline ----------
 const P = {
@@ -44,6 +45,8 @@ const P = {
   eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
   dumbbell: '<path d="M6.5 6.5v11M17.5 6.5v11M3.5 9v6M20.5 9v6M6.5 12h11"/>',
   eyeoff: '<path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6C3.7 8.4 2 12 2 12s3.5 7 10 7a9.7 9.7 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
+  pin: '<path d="M9 3h6l-1 6 3 3v2H7v-2l3-3zM12 14v7"/>',
+  move: '<path d="M8 8l4-4 4 4M8 16l4 4 4-4M12 4v16"/>',
   f1: '<circle cx="12" cy="12" r="9"/><path d="M8.5 10h.01M15.5 10h.01M8.5 16c1-1.5 2.2-2 3.5-2s2.5.5 3.5 2"/>',
   f2: '<circle cx="12" cy="12" r="9"/><path d="M8.5 10h.01M15.5 10h.01M9 15.5c1-.8 2-1 3-1s2 .2 3 1"/>',
   f3: '<circle cx="12" cy="12" r="9"/><path d="M8.5 10h.01M15.5 10h.01M9 15h6"/>',
@@ -69,7 +72,7 @@ const dShort = new Intl.DateTimeFormat('es-PE', { weekday: 'short', day: 'numeri
 const dMon = new Intl.DateTimeFormat('es-PE', { day: 'numeric', month: 'short' });
 const uid = () => 'x' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
-const ui = { tab: 'hoy', date: S.todayKey(), followToday: true, weekAnchor: S.todayKey(), habSub: 'list', waterAll: false, pop: null, toast: '', gymSheet: null, gymOpt: null, drafts: {}, taskDone: false, shopDone: false, gcal: null };
+const ui = { tab: 'hoy', date: S.todayKey(), followToday: true, weekAnchor: S.todayKey(), habSub: 'list', waterAll: false, pop: null, toast: '', gymSheet: null, gymOpt: null, drafts: {}, taskDone: false, shopDone: false, gcal: null, orderSheet: null, ing: {}, rform: null };
 
 function toast(msg) {
   const el = document.createElement('div'); el.className = 'toast'; el.textContent = msg; document.body.appendChild(el);
@@ -115,8 +118,37 @@ function viewHoy() {
   return head + banner + hoyBody(k, day, cfg, isToday) + `<div class="sec"><button class="btn ghost block" data-a="skip">Día no aplica (viaje, enfermedad…)</button></div>`;
 }
 
+// Registro de secciones de Hoy: cada una devuelve { id, html } (o null si no se muestra).
+const SEC_NAMES = { sueno: 'Sueño', melatonina: 'Melatonina', tareas: 'Tareas', gimnasio: 'Gimnasio', manana: 'Mañana', tarde: 'Tarde', noche: 'Noche', comidas: 'Comidas', agua: 'Agua' };
+const hoyLayout = () => F.normalizeLayout(S.getConfig().hoyLayout);
+// Envuelve una sección: título tocable (pliega, con resumen a la derecha) + chincheta + mover.
+function sec(id, name, color, sum, body) {
+  const l = hoyLayout(), folded = l.collapsed.includes(id), pinned = l.pinned.includes(id);
+  const html = `<section class="sec" data-sec="${id}"><div class="sec-h hx"><button class="sec-t" data-a="sec-fold" data-id="${id}" aria-expanded="${!folded}"><span class="dot" style="--c:${color}"></span><span class="sec-n">${esc(name)}</span><span class="sec-sum">${esc(sum || '')}</span>${ico(folded ? 'down' : 'up', 'width="18" height="18"')}</button><button class="icobtn sec-b ${pinned ? 'on' : ''}" data-a="sec-pin" data-id="${id}" aria-pressed="${pinned}" aria-label="${pinned ? 'Quitar de las fijadas' : 'Fijar arriba'}">${ico('pin')}</button><button class="icobtn sec-b" data-a="sec-move" data-id="${id}" aria-label="Mover sección">${ico('move')}</button></div>${folded ? '' : body}</section>`;
+  return { id, html };
+}
 function hoyBody(k, day, cfg, isToday) {
-  return sleepSection(k, day, cfg) + melatoninSection(k, day, cfg) + tasksHoy(k) + gymCard(k, day) + BLOCKS.map((b) => blockSection(b, k)).join('') + mealsSection(k, cfg) + waterSection(k, cfg, isToday);
+  const parts = [sleepSection(k, day, cfg), melatoninSection(k, day, cfg), tasksHoy(k), gymCard(k, day), ...BLOCKS.map((b) => blockSection(b, k)), mealsSection(k, cfg), waterSection(k, cfg, isToday)];
+  const map = new Map(parts.filter(Boolean).map((x) => [x.id, x.html]));
+  return F.orderedIds(cfg.hoyLayout).map((id) => map.get(id) || '').join('');
+}
+function orderSheetHtml(sel) {
+  const l = hoyLayout(), ids = F.orderedIds(l);
+  const rows = ids.map((id) => {
+    const pinned = l.pinned.includes(id), grp = pinned ? l.pinned : ids.filter((x) => !l.pinned.includes(x)), gi = grp.indexOf(id);
+    return `<div class="li ${id === sel ? 'sel' : ''}"><span class="nm"><b>${esc(SEC_NAMES[id] || id)}</b>${pinned ? '<small>Fijada</small>' : ''}</span><button class="icobtn sec-b ${pinned ? 'on' : ''}" data-a="sec-pin" data-id="${id}" aria-pressed="${pinned}" aria-label="${pinned ? 'Quitar de las fijadas' : 'Fijar arriba'}">${ico('pin')}</button><button class="icobtn" data-a="sec-up" data-id="${id}" ${gi === 0 ? 'disabled' : ''} aria-label="Subir">${ico('up')}</button><button class="icobtn" data-a="sec-down" data-id="${id}" ${gi === grp.length - 1 ? 'disabled' : ''} aria-label="Bajar">${ico('down')}</button></div>`;
+  }).join('');
+  return `<h2>Ordenar secciones</h2><p class="muted small" style="margin:-8px 0 10px">Las fijadas (máx. ${F.MAX_PINNED}) siempre van arriba.</p><div class="stack">${rows}</div><div class="btns"><button class="btn pri" data-a="close" style="flex:1">Listo</button></div>`;
+}
+function orderSheet(sel) { openSheet(orderSheetHtml(sel || '')); ui.orderSheet = sel || ''; }
+function secPin(id) {
+  if (!F.canPin(S.getConfig().hoyLayout, id)) { toast('Máximo 3 fijadas. Quita una primero.'); return; }
+  S.updateConfig((c) => { c.hoyLayout = F.normalizeLayout(c.hoyLayout); F.togglePin(c.hoyLayout, id); });
+  if (ui.orderSheet != null) setSheet(orderSheetHtml(ui.orderSheet));
+}
+function secMove(id, dir) {
+  S.updateConfig((c) => { c.hoyLayout = F.normalizeLayout(c.hoyLayout); F.moveSection(c.hoyLayout, id, dir); });
+  if (ui.orderSheet != null) setSheet(orderSheetHtml(ui.orderSheet));
 }
 
 function sleepSection(k, day, cfg) {
@@ -132,14 +164,14 @@ function sleepSection(k, day, cfg) {
   }
   const faces = [1, 2, 3, 4, 5].map((n) => `<button class="face ${sl.quality === n ? 'on' : ''}" data-a="quality" data-v="${n}" aria-label="Calidad ${n} de 5">${ico('f' + n)}</button>`).join('');
   const stats = mins ? `<div class="stats"><div class="stat"><b>${S.fmtDur(mins)}</b><span>dormidas</span></div><div class="stat"><b>${cycles.toFixed(1).replace('.0', '')}</b><span>ciclos de 90 min</span></div></div>` : '';
-  return `<section class="sec"><div class="sec-h"><span class="dot" style="--c:var(--noche)"></span>Sueño</div><div class="card"><div class="time-grid">${dfield('Me dormí', 'time', 'sleep|' + k + '|bed', sl.bed)}${dfield('Desperté', 'time', 'sleep|' + k + '|wake', sl.wake)}</div><div class="faces" role="group" aria-label="Calidad del sueño">${faces}</div>${stats}${sug}</div></section>`;
+  return sec('sueno', 'Sueño', 'var(--noche)', mins ? S.fmtDur(mins) : '', `<div class="card"><div class="time-grid">${dfield('Me dormí', 'time', 'sleep|' + k + '|bed', sl.bed)}${dfield('Desperté', 'time', 'sleep|' + k + '|wake', sl.wake)}</div><div class="faces" role="group" aria-label="Calidad del sueño">${faces}</div>${stats}${sug}</div>`);
 }
 
 function melatoninSection(k, day, cfg) {
   const streak = S.melatoninStreak(k), max = cfg.melatonin.maxConsecutive || 2;
   const warn = streak >= max && day.melatonin !== true ? alertBox(`Llevas <b>${streak} noches seguidas</b> con melatonina. <b>Hoy toca descanso.</b>`, 'bad') : '';
   const on = day.melatonin;
-  return `<section class="sec"><div class="sec-h"><span class="dot" style="--c:var(--noche)"></span>Melatonina</div>${warn}<div class="seg" style="${warn ? 'margin-top:8px' : ''}"><button class="pill ${on === true ? 'on' : ''}" data-a="mel" data-v="1">${chk(on === true)}Sí tomé</button><button class="pill ${on === false ? 'on' : ''}" data-a="mel" data-v="0">${chk(on === false)}No tomé</button></div></section>`;
+  return sec('melatonina', 'Melatonina', 'var(--noche)', on === true ? 'Sí tomé' : on === false ? 'No tomé' : '', `${warn}<div class="seg" style="${warn ? 'margin-top:8px' : ''}"><button class="pill ${on === true ? 'on' : ''}" data-a="mel" data-v="1">${chk(on === true)}Sí tomé</button><button class="pill ${on === false ? 'on' : ''}" data-a="mel" data-v="0">${chk(on === false)}No tomé</button></div>`);
 }
 
 function habitRow(h, k, color) {
@@ -160,33 +192,52 @@ function habitRow(h, k, color) {
 
 function blockSection(b, k) {
   const list = S.habitsForDay(k).filter((h) => h.block === b.id);
-  if (!list.length) return '';
+  if (!list.length) return null;
   const req = list.filter((h) => !h.optional), dn = req.filter((h) => S.habitIsDone(h, k)).length;
-  return `<section class="sec"><div class="sec-h"><span class="dot" style="--c:${b.color}"></span>${b.name}<span class="sp"></span><span class="sub">${req.length ? `${dn}/${req.length}` : ''}</span></div><div class="stack">${list.map((h) => habitRow(h, k, b.color)).join('')}</div></section>`;
+  return sec(b.id, b.name, b.color, req.length ? `${dn}/${req.length}` : '', `<div class="stack">${list.map((h) => habitRow(h, k, b.color)).join('')}</div>`);
 }
 
-function mealMacros(m) {
-  const parts = [];
-  if (m.kcal) parts.push(`${fmtN(m.kcal)} kcal`);
-  if (m.protein || m.carbs || m.fat) parts.push(`P ${m.protein || 0} · C ${m.carbs || 0} · G ${m.fat || 0} g`);
-  return parts.join(' · ');
+const macroLine = (t) => `${fmtN(t.kcal)} kcal · C${fmtN(t.c)} P${fmtN(t.p)} G${fmtN(t.g)} · Na ${fmtN(t.na)} mg`;
+const qtyTxt = (f, q) => `${String(Math.round((Number(q) || 0) * 10) / 10).replace('.', ',')} ${F.unitLabel(f.unit)}`;
+function mealMut(d, id) {
+  d.meals = d.meals || {};
+  const m = d.meals[id] = Object.assign({ prepared: false, eaten: false, recipe: null, extras: [] }, d.meals[id]);
+  if (!Array.isArray(m.extras)) m.extras = [];
+  return m;
+}
+function dayBars(k, cfg) {
+  const g = cfg.goals, nut = S.dayNutrition(k), e = nut.eaten, pl = nut.planned, lvl = F.sodiumLevel(e.na, g.na);
+  const rows = [['Calorías', 'kcal', 'kcal', 'var(--ok)'], ['Carbohidratos', 'c', 'g', 'var(--manana)'], ['Proteínas', 'p', 'g', 'var(--tarde)'], ['Grasas', 'g', 'g', 'var(--noche)'], ['Sodio', 'na', 'mg', lvl === 'bad' ? 'var(--bad)' : lvl === 'warn' ? 'var(--warn)' : 'var(--accent)']];
+  const bars = rows.map(([lb, f, u, c]) => { const goal = g[f] || 0; return `<div class="mbar"><div class="bar-l"><span>${lb}</span><span><b>${fmtN(e[f])}</b> / ${fmtN(goal)} ${u}${pl[f] > e[f] + 0.5 ? `<small class="plan"> · plan ${fmtN(pl[f])}</small>` : ''}</span></div><div class="bar" style="--c:${c}"><i style="width:${goal ? Math.min(100, (e[f] / goal) * 100) : 0}%"></i></div></div>`; }).join('');
+  let warn = '';
+  if (lvl !== 'ok') warn = alertBox(`<b>Te pasas de sodio: ${fmtN(e.na)} / ${fmtN(g.na)} mg.</b>${nut.top.length ? ` Lo que más suma hoy: ${nut.top.slice(0, 2).map((x) => esc(x.name)).join(', ')}.` : ''}`, lvl === 'bad' ? 'bad' : '');
+  else if (pl.na > g.na) warn = alertBox(`El plan de hoy ya pasa tu meta de sodio: ${fmtN(pl.na)} / ${fmtN(g.na)} mg. Quizá te convenga quitar algún extra.`, 'info', 'info');
+  return { card: `<div class="card mday">${bars}<p class="tiny" style="margin-top:8px">Cuenta solo lo marcado como Comida.</p></div>`, warn, e };
+}
+function mealCard(m, k, cfg, n) {
+  const st = S.mealState(k, m.id), t = F.mealTotals(cfg, m, st), rec = t.recipe, fm = new Map(cfg.foods.map((f) => [f.id, f]));
+  const recs = (m.recipes || []).map((id) => cfg.recipes.find((r) => r.id === id)).filter(Boolean);
+  const label = m.optional ? '<span class="tag">opcional</span>' : `<span class="tag">${n}.ª</span>`;
+  const note = m.note && !recs.length ? `<span class="tag est">${esc(m.note)}</span>` : '';
+  let pick = '';
+  if (recs.length > 1) pick = `<div class="chips" role="group" aria-label="Elegir receta">${recs.map((r) => `<button class="chip ${rec && rec.id === r.id ? 'on' : ''}" data-a="meal-rec" data-id="${esc(m.id)}" data-r="${esc(r.id)}" aria-pressed="${!!rec && rec.id === r.id}">${esc(r.name)}</button>`).join('')}</div>`;
+  else if (recs.length === 1) pick = `<div class="meal-rec">${esc(recs[0].name)}</div>`;
+  const open = !!ui.ing[m.id];
+  const ing = rec ? `<button class="ing-t" data-a="ing-toggle" data-id="${esc(m.id)}" aria-expanded="${open}">Ver ingredientes${ico(open ? 'up' : 'down', 'width="16" height="16"')}</button>${open ? `<div class="ing">${rec.items.map((x) => { const f = fm.get(x.food); return f ? `<div class="xrow"><span>${esc(f.name)} · ${esc(qtyTxt(f, x.qty))}</span><span>${fmtN(F.foodPer(f, x.qty).kcal)} kcal</span></div>` : ''; }).join('')}</div>` : ''}` : '';
+  const quick = F.QUICK_EXTRAS.filter((q) => fm.has(q.food)).map((q) => `<button class="chip add" data-a="extra-quick" data-id="${esc(m.id)}" data-f="${esc(q.food)}" data-q="${q.qty}">+ ${esc(q.label)}</button>`).join('') + `<button class="chip add" data-a="extra-other" data-id="${esc(m.id)}">+ Otro</button>`;
+  const exl = st.extras.map((x, i) => { const f = fm.get(x.food); if (!f) return ''; const t2 = F.foodPer(f, x.qty); return `<div class="xrow"><span>${esc(f.name)} · ${esc(qtyTxt(f, x.qty))}</span><span>${fmtN(t2.kcal)} kcal · Na ${fmtN(t2.na)}</span><button class="icobtn" data-a="extra-del" data-id="${esc(m.id)}" data-i="${i}" aria-label="Quitar ${esc(f.name)}">${ico('x')}</button></div>`; }).join('');
+  return `<div class="card meal ${m.optional ? 'opt' : ''}"><div class="meal-top"><div class="meal-name">${esc(m.name)}${label}${note}</div></div>${pick}<div class="meal-macros">${esc(macroLine(t.total))}</div>${ing}<div class="chips">${quick}</div>${exl ? `<div class="xlist">${exl}</div>` : ''}<div class="meal-btns"><button class="pill ${st.prepared ? 'on' : ''}" data-a="meal-prep" data-id="${esc(m.id)}">${chk(st.prepared)}Preparada</button><button class="pill ${st.eaten ? 'on' : ''}" data-a="meal-eat" data-id="${esc(m.id)}">${chk(st.eaten)}Comida</button></div></div>`;
 }
 function mealsSection(k, cfg) {
   const meals = cfg.meals;
-  if (!meals.length) return '';
+  if (!meals.length) return null;
   const req = meals.filter((m) => !m.optional);
   const missing = req.map((m, i) => ({ m, i })).filter(({ m }) => !S.mealState(k, m.id).prepared);
-  const warn = missing.length ? alertBox(`Falta preparar: ${missing.map(({ m, i }) => `${i + 1}.ª comida`).join(', ').replace(/, ([^,]*)$/, ' y $1')}.`) : '';
-  const eaten = S.kcalEaten(k), goal = cfg.kcalGoal || 1;
+  const warn = missing.length ? alertBox(`Falta preparar: ${missing.map(({ m }) => esc(m.name)).join(', ').replace(/, ([^,]*)$/, ' y $1')}.`) : '';
+  const bars = dayBars(k, cfg);
   let n = 0;
-  const cards = meals.map((m) => {
-    const st = S.mealState(k, m.id);
-    const label = m.optional ? '<span class="tag">opcional</span>' : `<span class="tag">${++n}.ª</span>`;
-    const note = m.note ? `<span class="tag est">${esc(m.note)}</span>` : '';
-    const macros = mealMacros(m);
-    return `<div class="card meal ${m.optional ? 'opt' : ''}"><div class="meal-top"><div class="meal-name">${esc(m.name)}${label}${note}</div><div class="meal-kcal">${m.kcal ? fmtN(m.kcal) + ' kcal' : '—'}</div></div>${macros ? `<div class="meal-macros">${esc(macros)}</div>` : ''}<div class="meal-btns"><button class="pill ${st.prepared ? 'on' : ''}" data-a="meal-prep" data-id="${esc(m.id)}">${chk(st.prepared)}Preparada</button><button class="pill ${st.eaten ? 'on' : ''}" data-a="meal-eat" data-id="${esc(m.id)}">${chk(st.eaten)}Comida</button></div></div>`;
-  }).join('');
-  return `<section class="sec"><div class="sec-h"><span class="dot" style="--c:var(--ok)"></span>Comidas</div>${warn}<div class="stack" style="${warn ? 'margin-top:8px' : ''}">${cards}</div><div class="card" style="margin-top:10px"><div class="bar-l"><span>Calorías comidas</span><span><b>${fmtN(eaten)}</b> / ${fmtN(goal)} kcal</span></div><div class="bar" style="--c:var(--ok)"><i style="width:${Math.min(100, (eaten / goal) * 100)}%"></i></div></div></section>`;
+  const cards = meals.map((m) => mealCard(m, k, cfg, m.optional ? 0 : ++n)).join('');
+  return sec('comidas', 'Comidas', 'var(--ok)', `${fmtN(bars.e.kcal)} / ${fmtN(cfg.goals.kcal)} kcal`, `${bars.card}${bars.warn ? `<div style="margin-top:8px">${bars.warn}</div>` : ''}${warn ? `<div style="margin-top:8px">${warn}</div>` : ''}<div class="stack" style="margin-top:10px">${cards}</div>`);
 }
 
 function waterSection(k, cfg, isToday) {
@@ -227,7 +278,7 @@ function waterSection(k, cfg, isToday) {
     const short = reach < goal ? `<p class="tiny" style="margin-top:8px">Con este horario llegas a <b>${fmtN(reach)} ml</b> de ${fmtN(goal)}.</p>` : '';
     list = `<div class="wsched"><div class="wsched-h"><span>Tomas de hoy</span><button class="btn ghost wlink" data-a="water-all">${open ? 'Ocultar' : 'Ver todas'} (${slots.length})</button></div><div class="wslots">${shown}</div>${short}</div>`;
   }
-  return `<section class="sec"><div class="sec-h"><span class="dot" style="--c:var(--tarde)"></span>Agua</div>${alerts}<div class="card" style="${alerts ? 'margin-top:8px' : ''}"><div class="row"><div class="grow"><div class="water-big">${fmtN(total)} <span class="muted small" style="font-weight:600">/ ${fmtN(goal)} ml</span></div></div></div><div class="bar" style="--c:var(--tarde);margin-top:10px"><i style="width:${Math.min(100, (total / goal) * 100)}%"></i></div><p class="water-rule">${ico('alert', 'width="16" height="16"')}No tomes más de ${fmtN(mx)} ml en 1 hora</p>${list}<div class="btns"><button class="btn blue" data-a="water" data-v="250">+250</button><button class="btn blue" data-a="water" data-v="500">+500</button><button class="btn blue" data-a="water-custom">Otro</button><button class="btn" data-a="water-undo" ${entries.length ? '' : 'disabled style="opacity:.4"'} aria-label="Deshacer último">${ico('undo')}</button></div><div class="btns" style="margin-top:8px"><button class="btn ghost block" data-a="water-sched">${ico('edit')}Editar horario</button></div></div></section>`;
+  return sec('agua', 'Agua', 'var(--tarde)', `${fmtN(total)} / ${fmtN(goal)} ml`, `${alerts}<div class="card" style="${alerts ? 'margin-top:8px' : ''}"><div class="row"><div class="grow"><div class="water-big">${fmtN(total)} <span class="muted small" style="font-weight:600">/ ${fmtN(goal)} ml</span></div></div></div><div class="bar" style="--c:var(--tarde);margin-top:10px"><i style="width:${Math.min(100, (total / goal) * 100)}%"></i></div><p class="water-rule">${ico('alert', 'width="16" height="16"')}No tomes más de ${fmtN(mx)} ml en 1 hora</p>${list}<div class="btns"><button class="btn blue" data-a="water" data-v="250">+250</button><button class="btn blue" data-a="water" data-v="500">+500</button><button class="btn blue" data-a="water-custom">Otro</button><button class="btn" data-a="water-undo" ${entries.length ? '' : 'disabled style="opacity:.4"'} aria-label="Deshacer último">${ico('undo')}</button></div><div class="btns" style="margin-top:8px"><button class="btn ghost block" data-a="water-sched">${ico('edit')}Editar horario</button></div></div>`);
 }
 
 function schedPreview(f) {
@@ -277,11 +328,12 @@ function relDay(k) {
 
 function gymCard(k, day) {
   const g = day.gym || null;
-  if (g && g.skipped) return `<section class="sec"><button class="card gcard dim" data-tab="gym"><span class="item-ico" style="--c:var(--text-3)">${ico('dumbbell')}</span><span class="item-t"><span class="item-name">Gimnasio</span><span class="item-sub">No fuiste al gym</span></span>${ico('right')}</button></section>`;
+  if (g && g.skipped) return sec('gimnasio', 'Gimnasio', 'var(--text-3)', 'No fuiste', `<button class="card gcard dim" data-tab="gym"><span class="item-ico" style="--c:var(--text-3)">${ico('dumbbell')}</span><span class="item-t"><span class="item-name">Gimnasio</span><span class="item-sub">No fuiste al gym</span></span>${ico('right')}</button>`);
   const plan = G.dayPlan(genv(), k), t = plan.type;
   const sub = plan.items.length ? `${plan.doneSets}/${plan.target} series · ${G.fmtTime(plan.minutes)}` : (t === 'rest' ? 'Día de descanso' : 'Sin ejercicios');
   const pct = plan.target ? Math.round((plan.doneSets / plan.target) * 100) : 0;
-  return `<section class="sec"><div class="sec-h"><span class="dot" style="--c:var(--ok)"></span>Gimnasio</div><button class="card gcard ${g && g.done ? 'ok' : ''}" data-tab="gym" style="--c:var(--ok)"><span class="item-ico">${ico('dumbbell')}</span><span class="item-t"><span class="item-name">${G.TYPE_NAME[t] || 'Gimnasio'}${g && g.done ? ' · terminada' : ''}</span><span class="item-sub">${esc(sub)}</span></span>${ico('right')}</button>${plan.target ? `<div class="bar" style="--c:var(--ok);margin-top:6px"><i style="width:${pct}%"></i></div>` : ''}</section>`;
+  const gsum = plan.target ? `${G.TYPE_NAME[t] || 'Gym'} ${plan.doneSets}/${plan.target}` : (G.TYPE_NAME[t] || '');
+  return sec('gimnasio', 'Gimnasio', 'var(--ok)', gsum, `<button class="card gcard ${g && g.done ? 'ok' : ''}" data-tab="gym" style="--c:var(--ok)"><span class="item-ico">${ico('dumbbell')}</span><span class="item-t"><span class="item-name">${G.TYPE_NAME[t] || 'Gimnasio'}${g && g.done ? ' · terminada' : ''}</span><span class="item-sub">${esc(sub)}</span></span>${ico('right')}</button>${plan.target ? `<div class="bar" style="--c:var(--ok);margin-top:6px"><i style="width:${pct}%"></i></div>` : ''}`);
 }
 
 function rotCard(title, r) {
@@ -501,9 +553,9 @@ function viewSemana() {
 
 // ---------- LISTAS: selector, TAREAS ----------
 function listSelector() {
-  const cur = ui.habSub === 'tasks' ? 'tasks' : ui.habSub === 'shop' ? 'shop' : 'habits';
-  const o = [['habits', 'Hábitos'], ['tasks', 'Tareas'], ['shop', 'Compras']];
-  return `<div class="gchips lsel" role="group" aria-label="Listas" style="grid-template-columns:repeat(3,1fr)">${o.map(([v, t]) => `<button class="gchip ${cur === v ? 'on' : ''}" data-a="lsub" data-v="${v}" aria-pressed="${cur === v}">${t}</button>`).join('')}</div>`;
+  const cur = ['tasks', 'shop', 'meals'].includes(ui.habSub) ? ui.habSub : 'habits';
+  const o = [['habits', 'Hábitos'], ['tasks', 'Tareas'], ['shop', 'Compras'], ['meals', 'Comidas']];
+  return `<div class="gchips lsel" role="group" aria-label="Listas" style="grid-template-columns:repeat(4,1fr)">${o.map(([v, t]) => `<button class="gchip ${cur === v ? 'on' : ''}" data-a="lsub" data-v="${v}" aria-pressed="${cur === v}">${t}</button>`).join('')}</div>`;
 }
 const fmtDue = (k) => { const d = S.parseKey(k); return dShort.format(d).replace('.', ''); };
 function taskSubText(t, today) {
@@ -529,12 +581,11 @@ function taskRow(t, today, listMode) {
 }
 // Sección "Tareas" de la pestaña Hoy
 function tasksHoy(k) {
-  const today = S.todayKey(); if (k !== today) return '';
+  const today = S.todayKey(); if (k !== today) return null;
   const list = L.tasksForToday(S.getConfig().tasks, today);
   const pend = list.filter((t) => !t.doneAt).length;
-  const head = `<div class="sec-h"><span class="dot" style="--c:var(--warn)"></span>Tareas<span class="sp"></span><span class="sub">${pend ? pend + ' pendiente' + (pend === 1 ? '' : 's') : ''}</span></div>`;
   const rows = list.length ? `<div class="stack">${list.map((t) => taskRow(t, today, false)).join('')}</div>` : '';
-  return `<section class="sec">${head}${rows}<div class="btns" style="margin-top:${rows ? 8 : 0}px"><button class="btn" data-a="dict-open">${ico('mic')}Hoy tengo que…</button><button class="btn" data-a="add-task">${ico('plus')}Tarea</button></div></section>`;
+  return sec('tareas', 'Tareas', 'var(--warn)', pend ? pend + ' pendiente' + (pend === 1 ? '' : 's') : '', `${rows}<div class="btns" style="margin-top:${rows ? 8 : 0}px"><button class="btn" data-a="dict-open">${ico('mic')}Hoy tengo que…</button><button class="btn" data-a="add-task">${ico('plus')}Tarea</button></div>`);
 }
 function viewTareas() {
   const today = S.todayKey(), tasks = S.getConfig().tasks;
@@ -636,6 +687,7 @@ function viewHabitos() {
   if (ui.habSub === 'all') return viewTodo();
   if (ui.habSub === 'tasks') return viewTareas();
   if (ui.habSub === 'shop') return viewCompras();
+  if (ui.habSub === 'meals') return viewComidas();
   const cfg = S.getConfig();
   const li = (h, i) => `<div class="li ${h.archived ? 'arch' : ''}"><button class="nm" data-a="edit-habit" data-id="${esc(h.id)}"><b>${esc(h.name)}</b><small>${BLOCKS.find((b) => b.id === h.block)?.name || ''} · ${esc(S.freqText(h))}${h.timesPerDay > 1 ? ' · ' + h.timesPerDay + ' veces' : ''}${h.optional ? ' · opcional' : ''}${h.archived ? ' · archivado' : ''}</small></button><button class="icobtn" data-a="hab-up" data-i="${i}" aria-label="Subir" ${i === 0 ? 'disabled' : ''}>${ico('up')}</button><button class="icobtn" data-a="hab-down" data-i="${i}" aria-label="Bajar" ${i === cfg.habits.length - 1 ? 'disabled' : ''}>${ico('down')}</button></div>`;
   const hs = BLOCKS.map((b) => {
@@ -643,11 +695,21 @@ function viewHabitos() {
     if (!items.length) return '';
     return `<section class="sec"><div class="sec-h"><span class="dot" style="--c:${b.color}"></span>${b.name}</div>${items.map(({ h, i }) => li(h, i)).join('')}</section>`;
   }).join('');
-  const ms = cfg.meals.map((m, i) => `<div class="li"><button class="nm" data-a="edit-meal" data-id="${esc(m.id)}"><b>${esc(m.name)}</b><small>${m.kcal ? fmtN(m.kcal) + ' kcal' : 'sin kcal'}${m.optional ? ' · opcional' : ''}${m.note ? ' · ' + esc(m.note) : ''}</small></button><button class="icobtn" data-a="meal-up" data-i="${i}" ${i === 0 ? 'disabled' : ''} aria-label="Subir">${ico('up')}</button><button class="icobtn" data-a="meal-down" data-i="${i}" ${i === cfg.meals.length - 1 ? 'disabled' : ''} aria-label="Bajar">${ico('down')}</button></div>`).join('');
-  return `<header class="hdr"><div class="hdr-text"><div class="hdr-eyebrow">Listas</div><h1 class="hdr-title">Hábitos y comidas</h1></div></header>${listSelector()}
+  return `<header class="hdr"><div class="hdr-text"><div class="hdr-eyebrow">Listas</div><h1 class="hdr-title">Hábitos</h1></div></header>${listSelector()}
   <div class="btns"><button class="btn pri" data-a="add-habit">${ico('plus')}Nuevo hábito</button><button class="btn" data-a="all">${ico('list')}Ver todas mis cosas</button></div>
-  ${hs}
-  <section class="sec"><div class="sec-h"><span class="dot" style="--c:var(--ok)"></span>Comidas</div>${ms}<div class="btns"><button class="btn" data-a="add-meal">${ico('plus')}Nueva comida</button></div></section>`;
+  ${hs}`;
+}
+
+// ---------- LISTAS: Comidas (tiempos, recetas, alimentos) ----------
+function viewComidas() {
+  const cfg = S.getConfig(), recName = (id) => (cfg.recipes.find((r) => r.id === id) || {}).name;
+  const tl = cfg.meals.map((m, i) => { const names = (m.recipes || []).map(recName).filter(Boolean); return `<div class="li"><button class="nm" data-a="edit-meal" data-id="${esc(m.id)}"><b>${esc(m.name)}</b><small>${esc(names.length ? names.join(' · ') : 'sin recetas')}${m.optional ? ' · opcional' : ''}</small></button><button class="icobtn" data-a="meal-up" data-i="${i}" ${i === 0 ? 'disabled' : ''} aria-label="Subir">${ico('up')}</button><button class="icobtn" data-a="meal-down" data-i="${i}" ${i === cfg.meals.length - 1 ? 'disabled' : ''} aria-label="Bajar">${ico('down')}</button></div>`; }).join('');
+  const rl = cfg.recipes.map((r) => { const t = F.recipeTotals(cfg, r); return `<div class="li"><button class="nm" data-a="edit-recipe" data-id="${esc(r.id)}"><b>${esc(r.name)}</b><small>${esc(macroLine(t))}</small></button></div>`; }).join('');
+  const fl = cfg.foods.map((f) => `<div class="li"><button class="nm" data-a="edit-food" data-id="${esc(f.id)}"><b>${esc(f.name)}${f.brand ? ' (' + esc(f.brand) + ')' : ''}${f.approx ? '<span class="tag est">aprox.</span>' : ''}</b><small>${esc(qtyTxt(f, f.base))} · ${fmtN(f.kcal)} kcal · C${esc(String(f.c))} P${esc(String(f.p))} G${esc(String(f.g))} · Na ${fmtN(f.na)} mg</small></button></div>`).join('');
+  return `<header class="hdr"><div class="hdr-text"><div class="hdr-eyebrow">Listas</div><h1 class="hdr-title">Comidas</h1></div></header>${listSelector()}
+  <section class="sec"><div class="sec-h"><span class="dot" style="--c:var(--ok)"></span>Tiempos de comida</div>${tl}<div class="btns"><button class="btn" data-a="add-meal">${ico('plus')}Nuevo tiempo</button></div></section>
+  <section class="sec"><div class="sec-h"><span class="dot" style="--c:var(--manana)"></span>Recetas</div>${rl}<div class="btns"><button class="btn pri" data-a="add-recipe">${ico('plus')}Nueva receta</button></div></section>
+  <section class="sec"><div class="sec-h"><span class="dot" style="--c:var(--tarde)"></span>Alimentos</div>${fl}<div class="btns"><button class="btn pri" data-a="add-food">${ico('plus')}Nuevo alimento</button></div></section>`;
 }
 
 function viewTodo() {
@@ -659,7 +721,7 @@ function viewTodo() {
   const rest = act.filter((h) => !weekly.includes(h));
   const parts = BLOCKS.map((b) => grp(b.name, b.color, rest.filter((h) => h.block === b.id).map(hli)));
   parts.push(grp('Cada cierto tiempo', 'var(--accent)', weekly.map(hli)));
-  parts.push(grp('Comidas', 'var(--ok)', cfg.meals.map((m) => `<li><div>${esc(m.name)}${m.optional ? '<span class="tag">opc.</span>' : ''}</div><span>${m.kcal ? fmtN(m.kcal) + ' kcal' : 'sin kcal'}</span></li>`)));
+  parts.push(grp('Comidas', 'var(--ok)', cfg.meals.map((m) => { const kc = F.mealTotals(cfg, m, {}).total.kcal; return `<li><div>${esc(m.name)}${m.optional ? '<span class="tag">opc.</span>' : ''}</div><span>${kc ? fmtN(kc) + ' kcal' : 'sin kcal'}</span></li>`; })));
   parts.push(grp('Archivados', 'var(--text-3)', cfg.habits.filter((h) => h.archived).map(hli)));
   return `<header class="hdr"><div class="hdr-text"><div class="hdr-eyebrow">Todo en un lugar</div><h1 class="hdr-title">Todas mis cosas</h1></div></header><button class="btn" data-a="all-back">${ico('left')}Volver</button>${parts.join('')}`;
 }
@@ -673,7 +735,7 @@ function viewAjustes() {
   const tm = (label, id, val) => dfield(label, 'time', 'cfg|' + id, val);
   return `<header class="hdr"><div class="hdr-text"><div class="hdr-eyebrow">Configuración</div><h1 class="hdr-title">Ajustes</h1></div></header>
   <section class="sec"><div class="sec-h">${ico('cloud', 'width="16" height="16"')}Sincronizar con Google Sheets</div><div class="card"><form id="syncForm"><input type="text" name="username" value="rutina-app" autocomplete="username" hidden><label class="fld"><span>Clave</span><div class="pw-wrap"><input class="inp" name="key" type="password" autocomplete="current-password" placeholder="Pega tu clave aquí" value="${esc(info.key)}"><button class="pw-eye" type="button" data-a="pw-toggle" aria-label="Mostrar clave">${ico('eye', 'width="20" height="20"')}</button></div></label><details style="margin-top:10px"><summary class="tiny">Avanzado: URL del Apps Script</summary><label class="fld" style="margin-top:8px"><span>URL (termina en /exec)</span><input class="inp" name="url" type="url" inputmode="url" value="${esc(info.url)}"></label></details><div class="btns"><button class="btn pri" type="submit">Guardar</button><button class="btn" type="button" data-a="sync-test">Probar conexión</button><button class="btn" type="button" data-a="sync-now">Sincronizar ahora</button></div></form><div class="status ${stCls}"><i></i><span>${esc(stTxt)}</span></div>${info.configured && info.pending ? `<p class="tiny" style="margin-top:6px">${info.pending} cambio(s) pendiente(s) de enviar.</p>` : ''}</div><p class="tiny" style="margin:8px 2px 0">La clave se guarda en este dispositivo. Si Chrome te ofrece guardarla, acepta: así en tus otros dispositivos se rellena sola.</p></section>
-  <section class="sec"><div class="sec-h">Metas</div><div class="card"><div class="time-grid">${num('Agua al día (ml)', 'waterGoalMl', cfg.waterGoalMl, 50)}${num('Máx. ml por hora', 'waterMaxPerHourMl', cfg.waterMaxPerHourMl, 50)}${num('Meta de kcal', 'kcalGoal', cfg.kcalGoal, 50)}${num('Melatonina: noches seguidas', 'melatonin.maxConsecutive', cfg.melatonin.maxConsecutive)}</div></div></section>
+  <section class="sec"><div class="sec-h">Metas</div><div class="card"><div class="time-grid">${num('Agua al día (ml)', 'waterGoalMl', cfg.waterGoalMl, 50)}${num('Máx. ml por hora', 'waterMaxPerHourMl', cfg.waterMaxPerHourMl, 50)}${num('Meta de kcal', 'goals.kcal', cfg.goals.kcal, 50)}${num('Carbohidratos (g)', 'goals.c', cfg.goals.c, 5)}${num('Proteínas (g)', 'goals.p', cfg.goals.p, 5)}${num('Grasas (g)', 'goals.g', cfg.goals.g, 5)}${num('Sodio máx. (mg)', 'goals.na', cfg.goals.na, 50)}${num('Melatonina: noches seguidas', 'melatonin.maxConsecutive', cfg.melatonin.maxConsecutive)}</div></div></section>
   <section class="sec"><div class="sec-h">Horario de sueño</div><div class="card"><div class="time-grid">${tm('Despertar desde', 'sleep.wakeFrom', cfg.sleep.wakeFrom)}${tm('Despertar hasta', 'sleep.wakeTo', cfg.sleep.wakeTo)}${tm('Dormir desde', 'sleep.bedFrom', cfg.sleep.bedFrom)}${tm('Dormir hasta', 'sleep.bedTo', cfg.sleep.bedTo)}</div></div></section>
   ${gymSettings(cfg)}
   <section class="sec"><div class="sec-h">Copia de seguridad</div><div class="card"><div class="btns" style="margin-top:0"><button class="btn" data-a="export">Exportar JSON</button><button class="btn" data-a="import">Importar JSON</button></div><input type="file" id="impFile" accept="application/json,.json" class="hide"><p class="tiny" style="margin-top:8px">Importar reemplaza los datos de este dispositivo.</p></div></section>
@@ -690,7 +752,7 @@ function openSheet(html) {
   document.body.appendChild(sheetEl);
   const f = sheetEl.querySelector('input:not([type=checkbox]):not([type=radio])'); if (f && f.type !== 'time' && !matchMedia('(pointer: coarse)').matches) setTimeout(() => f.focus(), 50);
 }
-function closeSheet() { if (sheetEl) { sheetEl.remove(); sheetEl = null; } ui.gymSheet = null; }
+function closeSheet() { if (sheetEl) { sheetEl.remove(); sheetEl = null; } ui.gymSheet = null; ui.orderSheet = null; ui.rform = null; }
 // Reemplaza el contenido de la hoja abierta (conserva el scroll); si no hay, la abre.
 function setSheet(html) {
   if (!sheetEl) { openSheet(html); return; }
@@ -723,15 +785,56 @@ function habitSheet(id) {
 }
 
 function mealSheet(id) {
-  const m = id ? S.getConfig().meals.find((x) => x.id === id) : { id: '', name: '', kcal: 0, protein: 0, carbs: 0, fat: 0, optional: false, addsToTotal: true, note: '' };
+  const cfg = S.getConfig();
+  const m = id ? cfg.meals.find((x) => x.id === id) : { id: '', name: '', recipes: [], optional: false, addsToTotal: true };
   if (!m) return;
-  const num = (l, n, v) => `<label class="fld"><span>${l}</span><input class="inp" name="${n}" type="number" inputmode="decimal" min="0" step="any" value="${esc(v || 0)}"></label>`;
-  openSheet(`<h2>${id ? 'Editar comida' : 'Nueva comida'}</h2><form id="mealForm" data-id="${esc(id || '')}">
-    <label class="fld"><span>Nombre</span><input class="inp" name="name" required maxlength="80" value="${esc(m.name)}"></label>
-    <div class="time-grid">${num('Calorías (kcal)', 'kcal', m.kcal)}${num('Proteína (g)', 'protein', m.protein)}${num('Carbohidratos (g)', 'carbs', m.carbs)}${num('Grasa (g)', 'fat', m.fat)}</div>
-    <label class="fld"><span>Nota (ej. estimado, por completar)</span><input class="inp" name="note" maxlength="30" value="${esc(m.note || '')}"></label>
-    <label class="chkline"><input type="checkbox" name="optional" ${m.optional ? 'checked' : ''}>Es opcional (suma al total, no resta)</label>
+  const recs = cfg.recipes.length ? cfg.recipes.map((r) => `<label class="chkline"><input type="checkbox" name="rec" value="${esc(r.id)}" ${(m.recipes || []).includes(r.id) ? 'checked' : ''}>${esc(r.name)}</label>`).join('') : '<p class="tiny">Aún no hay recetas. Crea una en Recetas.</p>';
+  openSheet(`<h2>${id ? 'Editar tiempo' : 'Nuevo tiempo de comida'}</h2><form id="mealForm" data-id="${esc(id || '')}">
+    <label class="fld"><span>Nombre</span><input class="inp" name="name" required maxlength="60" value="${esc(m.name)}"></label>
+    <div class="fld"><span>Recetas que puedes elegir (la primera marcada es la de siempre)</span>${recs}</div>
+    <label class="chkline"><input type="checkbox" name="optional" ${m.optional ? 'checked' : ''}>Es opcional (suma al total si la comes)</label>
     <div class="btns"><button class="btn pri" type="submit" style="flex:1">Guardar</button><button class="btn" type="button" data-a="close">Cancelar</button>${id ? `<button class="btn" type="button" data-a="gcal-meal" data-id="${esc(id)}">${ico('bell')}Recordatorio</button>` : ''}${id ? '<button class="btn danger" type="button" data-a="del-meal" data-id="' + esc(id) + '">Borrar</button>' : ''}</div></form>`);
+}
+
+const foodOpts = (foods, sel) => foods.map((f) => `<option value="${esc(f.id)}" ${f.id === sel ? 'selected' : ''}>${esc(f.name)}${f.brand ? ' (' + esc(f.brand) + ')' : ''}</option>`).join('');
+function recipeSheetHtml() {
+  const cfg = S.getConfig(), r = ui.rform, fm = new Map(cfg.foods.map((f) => [f.id, f]));
+  const rows = r.items.map((x, i) => { const f = fm.get(x.food); return `<div class="irow"><select class="inp" data-c="rf-food" data-i="${i}" aria-label="Alimento">${foodOpts(cfg.foods, x.food)}</select><input class="inp" type="number" inputmode="decimal" min="0" step="any" data-c="rf-qty" data-i="${i}" value="${esc(x.qty)}" aria-label="Cantidad"><span class="unit">${esc(f ? F.unitLabel(f.unit) : '')}</span><button class="icobtn" type="button" data-a="rf-del" data-i="${i}" aria-label="Quitar ingrediente">${ico('x')}</button></div>`; }).join('');
+  return `<h2>${r.id ? 'Editar receta' : 'Nueva receta'}</h2><form id="recipeForm">
+    <label class="fld"><span>Nombre</span><input class="inp" name="name" required maxlength="80" data-c="rf-name" value="${esc(r.name)}"></label>
+    <div class="fld"><span>Ingredientes</span>${rows || '<p class="tiny">Añade al menos un ingrediente.</p>'}</div>
+    <button class="btn" type="button" data-a="rf-add" ${cfg.foods.length ? '' : 'disabled'}>${ico('plus')}Ingrediente</button>
+    <div class="alert info" id="rfTotal">${ico('info')}<div>${esc(recipeFormTotal())}</div></div>
+    <div class="btns"><button class="btn pri" type="submit" style="flex:1">Guardar</button><button class="btn" type="button" data-a="close">Cancelar</button>${r.id ? `<button class="btn danger" type="button" data-a="del-recipe" data-id="${esc(r.id)}">Borrar</button>` : ''}</div></form>`;
+}
+function recipeFormTotal() { const cfg = S.getConfig(); return 'Total: ' + macroLine(F.itemsTotals(cfg, ui.rform.items).total); }
+function recipeSheet(id) {
+  const cfg = S.getConfig(), r = id ? cfg.recipes.find((x) => x.id === id) : null;
+  if (id && !r) return;
+  const first = cfg.foods[0];
+  const rform = r ? { id: r.id, name: r.name, items: r.items.map((x) => ({ ...x })) } : { id: '', name: '', items: first ? [{ food: first.id, qty: first.base }] : [] };
+  openSheet(''); ui.rform = rform; setSheet(recipeSheetHtml());
+}
+function foodSheet(id) {
+  const f = id ? S.getConfig().foods.find((x) => x.id === id) : { id: '', name: '', brand: '', unit: 'g', base: 100, kcal: 0, c: 0, p: 0, g: 0, na: 0, approx: false };
+  if (!f) return;
+  const num = (l, n, v) => `<label class="fld"><span>${l}</span><input class="inp" name="${n}" type="number" inputmode="decimal" min="0" step="any" value="${esc(v || 0)}"></label>`;
+  openSheet(`<h2>${id ? 'Editar alimento' : 'Nuevo alimento'}</h2><form id="foodForm" data-id="${esc(id || '')}">
+    <label class="fld"><span>Nombre</span><input class="inp" name="name" required maxlength="80" value="${esc(f.name)}"></label>
+    <label class="fld"><span>Marca (opcional)</span><input class="inp" name="brand" maxlength="60" value="${esc(f.brand || '')}"></label>
+    <div class="time-grid"><label class="fld"><span>Porción: cantidad</span><input class="inp" name="base" type="number" inputmode="decimal" min="0.1" step="any" required value="${esc(f.base || 100)}"></label><label class="fld"><span>Unidad</span><select class="inp" name="unit">${F.UNITS.map((u) => `<option value="${u}" ${f.unit === u ? 'selected' : ''}>${u}</option>`).join('')}</select></label></div>
+    <p class="tiny">Copia los datos de la tabla nutricional (por porción).</p>
+    <div class="time-grid">${num('Calorías (kcal)', 'kcal', f.kcal)}${num('Carbohidratos (g)', 'c', f.c)}${num('Proteínas (g)', 'p', f.p)}${num('Grasas (g)', 'g', f.g)}${num('Sodio (mg)', 'na', f.na)}</div>
+    <label class="chkline"><input type="checkbox" name="approx" ${f.approx ? 'checked' : ''}>Valor aproximado · revisa la tabla nutricional</label>
+    <div class="btns"><button class="btn pri" type="submit" style="flex:1">Guardar</button><button class="btn" type="button" data-a="close">Cancelar</button>${id ? '<button class="btn danger" type="button" data-a="del-food" data-id="' + esc(id) + '">Borrar</button>' : ''}</div></form>`);
+}
+function extraSheet(mealId) {
+  const cfg = S.getConfig(), f0 = cfg.foods[0];
+  if (!f0) { toast('Primero crea un alimento en Listas → Comidas.'); return; }
+  openSheet(`<h2>Añadir extra</h2><form id="extraForm" data-meal="${esc(mealId)}">
+    <label class="fld"><span>Alimento</span><select class="inp" name="food" id="xfFood">${foodOpts(cfg.foods, f0.id)}</select></label>
+    <div class="time-grid"><label class="fld"><span>Cantidad</span><input class="inp" name="qty" id="xfQty" type="number" inputmode="decimal" min="0" step="any" required value="${esc(f0.base)}"></label><div class="fld"><span>Unidad</span><div class="unit-b" id="xfUnit">${esc(F.unitLabel(f0.unit))}</div></div></div>
+    <div class="btns"><button class="btn pri" type="submit" style="flex:1">Añadir</button><button class="btn" type="button" data-a="close">Cancelar</button></div></form>`);
 }
 
 function waterSheet() {
@@ -787,7 +890,25 @@ function onClick(e) {
     case 'hab-dec': S.updateDay(k, (d) => { d.habits = d.habits || {}; d.habits[id] = Math.max(0, (d.habits[id] || 0) - 1); }); break;
     case 'meal-prep': case 'meal-eat': {
       const f = a === 'meal-prep' ? 'prepared' : 'eaten';
-      S.updateDay(k, (d) => { d.meals = d.meals || {}; const m = d.meals[id] || { prepared: false, eaten: false }; m[f] = !m[f]; d.meals[id] = m; }); break;
+      S.updateDay(k, (d) => { const m = mealMut(d, id); m[f] = !m[f]; }); break;
+    }
+    case 'meal-rec': S.updateDay(k, (d) => { mealMut(d, id).recipe = el.dataset.r; }); break;
+    case 'ing-toggle': ui.ing[id] = !ui.ing[id]; render(); break;
+    case 'extra-quick': S.updateDay(k, (d) => { const m = mealMut(d, id), q = Number(el.dataset.q) || 1, e = m.extras.find((x) => x.food === el.dataset.f); if (e) e.qty = (Number(e.qty) || 0) + q; else m.extras.push({ food: el.dataset.f, qty: q }); }); break;
+    case 'extra-del': S.updateDay(k, (d) => { mealMut(d, id).extras.splice(Number(el.dataset.i), 1); }); break;
+    case 'extra-other': extraSheet(id); break;
+    case 'add-recipe': recipeSheet(null); break;
+    case 'edit-recipe': recipeSheet(id); break;
+    case 'rf-add': { const fo = S.getConfig().foods[0]; if (ui.rform && fo) { ui.rform.items.push({ food: fo.id, qty: fo.base }); setSheet(recipeSheetHtml()); } break; }
+    case 'rf-del': if (ui.rform) { ui.rform.items.splice(Number(el.dataset.i), 1); setSheet(recipeSheetHtml()); } break;
+    case 'del-recipe': if (confirm('¿Borrar esta receta? También se quita de los tiempos de comida que la usan.')) { S.updateConfig((c) => { c.recipes = c.recipes.filter((r) => r.id !== id); for (const m of c.meals) m.recipes = (m.recipes || []).filter((r) => r !== id); }); closeSheet(); } break;
+    case 'add-food': foodSheet(null); break;
+    case 'edit-food': foodSheet(id); break;
+    case 'del-food': {
+      const used = F.recipesUsingFood(S.getConfig(), id);
+      if (used.length) { toast('No se puede borrar: lo usan ' + used.map((r) => r.name).join(', ') + '.'); break; }
+      if (confirm('¿Borrar este alimento?')) { S.updateConfig((c) => { c.foods = c.foods.filter((f) => f.id !== id); }); closeSheet(); }
+      break;
     }
     case 'water': addWater(Number(el.dataset.v)); break;
     case 'water-custom': waterSheet(); break;
@@ -828,6 +949,10 @@ function onClick(e) {
     case 'edit-gex': gexSheet(id); break;
     case 'del-gex': if (confirm('¿Borrar este ejercicio? Si solo quieres ocultarlo, mejor archívalo.')) { S.updateConfig((c) => { c.gym.exercises = c.gym.exercises.filter((e) => e.id !== id); }); closeSheet(); } break;
     case 'gex-up': case 'gex-down': S.updateConfig((c) => moveInGroup(c.gym.exercises, Number(el.dataset.i), a === 'gex-up' ? -1 : 1)); break;
+    case 'sec-fold': S.updateConfig((c) => { c.hoyLayout = F.normalizeLayout(c.hoyLayout); F.toggleFold(c.hoyLayout, id); }); break;
+    case 'sec-pin': secPin(id); break;
+    case 'sec-move': orderSheet(id); break;
+    case 'sec-up': case 'sec-down': secMove(id, a === 'sec-up' ? -1 : 1); break;
     case 'close': closeSheet(); break;
     case 'shop-buy': S.updateConfig((c) => { const it = c.shopping.items.find((x) => x.id === id); if (!it) return; it.bought = !it.bought; it.boughtAt = it.bought ? Date.now() : null; }); break;
     case 'shop-back': S.updateConfig((c) => { const it = c.shopping.items.find((x) => x.id === id); if (it) { it.bought = false; it.boughtAt = null; } }); break;
@@ -841,7 +966,7 @@ function onClick(e) {
     case 'gcal-task': gcalTask(id); break;
     case 'gcal-water': gcalSheet({ title: `Tomar agua (${fmtN(Number(el.dataset.ml))} ml)`, details: 'Rutina diaria', date: S.todayKey(), time: S.fmtMin(Number(el.dataset.min)), rrule: L.rruleFor({ type: 'daily' }) }); break;
     case 'gcal-gym': gcalSheet({ title: 'Ir al gym', details: 'Rutina diaria', date: S.todayKey(), time: '', rrule: '' }); break;
-    case 'lsub': ui.habSub = el.dataset.v === 'tasks' ? 'tasks' : el.dataset.v === 'shop' ? 'shop' : 'list'; render(); window.scrollTo(0, 0); break;
+    case 'lsub': ui.habSub = ['tasks', 'shop', 'meals'].includes(el.dataset.v) ? el.dataset.v : 'list'; render(); window.scrollTo(0, 0); break;
     case 'task-done': taskDone(id); break;
     case 'task-tom': taskPostpone(id); break;
     case 'add-task': taskSheet(null); break;
@@ -857,7 +982,7 @@ function onClick(e) {
     case 'hab-up': case 'hab-down': S.updateConfig((c) => move(c.habits, Number(el.dataset.i), a === 'hab-up' ? -1 : 1)); break;
     case 'meal-up': case 'meal-down': S.updateConfig((c) => move(c.meals, Number(el.dataset.i), a === 'meal-up' ? -1 : 1)); break;
     case 'del-habit': if (confirm('¿Borrar este hábito? Su historial deja de mostrarse. Si solo quieres ocultarlo, mejor archívalo.')) { S.updateConfig((c) => { c.habits = c.habits.filter((h) => h.id !== id); }); closeSheet(); } break;
-    case 'del-meal': if (confirm('¿Borrar esta comida?')) { S.updateConfig((c) => { c.meals = c.meals.filter((m) => m.id !== id); }); closeSheet(); } break;
+    case 'del-meal': if (confirm('¿Borrar este tiempo de comida?')) { S.updateConfig((c) => { c.meals = c.meals.filter((m) => m.id !== id); }); closeSheet(); } break;
     case 'pw-toggle': { const inp = el.parentElement.querySelector('input'); const show = inp.type === 'password'; inp.type = show ? 'text' : 'password'; el.innerHTML = ico(show ? 'eyeoff' : 'eye', 'width="20" height="20"'); el.setAttribute('aria-label', show ? 'Ocultar clave' : 'Mostrar clave'); break; }
     case 'sync-test': testSync(); break;
     case 'sync-now': saveSyncForm(); sync.syncNow().then((r) => { if (r && r.skipped) toast('Pon tu clave primero.'); else if (r && r.ok) toast('Sincronizado.'); else if (r) toast(r.error || 'No se pudo sincronizar.'); }); break;
@@ -895,6 +1020,8 @@ function onChange(e) {
     rd.onload = () => { try { if (confirm('Esto reemplaza los datos de este dispositivo. ¿Continuar?')) { S.importJSON(String(rd.result)); toast('Datos importados.'); } } catch (err) { toast(err.message || 'Archivo no válido.'); } t.value = ''; };
     rd.readAsText(file); return;
   }
+  if (t.id === 'xfFood') { const f = S.getConfig().foods.find((x) => x.id === t.value), form = t.closest('form'); if (f && form) { form.qty.value = f.base; const u = form.querySelector('#xfUnit'); if (u) u.textContent = F.unitLabel(f.unit); } return; }
+  if (c === 'rf-food' && ui.rform) { const it = ui.rform.items[Number(t.dataset.i)], f = S.getConfig().foods.find((x) => x.id === t.value); if (it && f) { it.food = f.id; it.qty = f.base; setSheet(recipeSheetHtml()); } return; }
   if (!c) return;
   if (c === 'draft') {
     // solo guarda el borrador y muestra ✓/✕; nada de store, ni blur, ni render
@@ -980,10 +1107,31 @@ function onSubmit(e) {
     closeSheet(); return;
   }
   if (f.id === 'mealForm') {
-    const id = f.dataset.id, fd = new FormData(f), g = (k) => Math.max(0, Number(fd.get(k)) || 0);
-    const data = { name: String(fd.get('name')).trim() || 'Sin nombre', kcal: g('kcal'), protein: g('protein'), carbs: g('carbs'), fat: g('fat'), note: String(fd.get('note') || '').trim(), optional: fd.has('optional'), addsToTotal: true };
+    const id = f.dataset.id, fd = new FormData(f);
+    const data = { name: String(fd.get('name')).trim() || 'Sin nombre', recipes: fd.getAll('rec').map(String), optional: fd.has('optional'), addsToTotal: true };
     S.updateConfig((c) => { if (id) { const m = c.meals.find((x) => x.id === id); if (m) Object.assign(m, data); } else c.meals.push({ id: uid(), ...data }); });
-    closeSheet();
+    closeSheet(); return;
+  }
+  if (f.id === 'recipeForm') {
+    const r = ui.rform; if (!r) return;
+    const name = String(r.name || '').trim() || 'Sin nombre', fm = new Set(S.getConfig().foods.map((x) => x.id));
+    const items = r.items.filter((x) => fm.has(x.food) && Number(x.qty) > 0).map((x) => ({ food: x.food, qty: Number(x.qty) }));
+    if (!items.length) { toast('Añade al menos un ingrediente con cantidad.'); return; }
+    S.updateConfig((c) => { if (r.id) { const x = c.recipes.find((y) => y.id === r.id); if (x) { x.name = name; x.items = items; } } else c.recipes.push({ id: uid(), name, items }); });
+    closeSheet(); return;
+  }
+  if (f.id === 'foodForm') {
+    const id = f.dataset.id, fd = new FormData(f), g = (k) => Math.max(0, Number(String(fd.get(k)).replace(',', '.')) || 0);
+    const unit = F.UNITS.includes(fd.get('unit')) ? fd.get('unit') : 'g';
+    const data = { name: String(fd.get('name')).trim() || 'Sin nombre', brand: String(fd.get('brand') || '').trim(), unit, base: g('base') || 1, kcal: g('kcal'), c: g('c'), p: g('p'), g: g('g'), na: g('na'), approx: fd.has('approx') };
+    S.updateConfig((c) => { if (id) { const x = c.foods.find((y) => y.id === id); if (x) Object.assign(x, data); } else c.foods.push({ id: uid(), ...data }); });
+    closeSheet(); return;
+  }
+  if (f.id === 'extraForm') {
+    const mealId = f.dataset.meal, fd = new FormData(f), food = String(fd.get('food')), qty = Number(String(fd.get('qty')).replace(',', '.')) || 0;
+    if (!(qty > 0) || !S.getConfig().foods.some((x) => x.id === food)) return;
+    S.updateDay(ui.date, (d) => { const m = mealMut(d, mealId), e = m.extras.find((x) => x.food === food); if (e) e.qty = (Number(e.qty) || 0) + qty; else m.extras.push({ food, qty }); });
+    closeSheet(); return;
   }
 }
 
@@ -1024,7 +1172,7 @@ function init() {
   document.addEventListener('click', (e) => { const tab = e.target.closest('[data-tab]'); if (tab) { setTab(tab.dataset.tab); return; } onClick(e); });
   document.addEventListener('change', onChange);
   document.addEventListener('submit', onSubmit);
-  document.addEventListener('input', (e) => { const t = e.target; if (t.dataset && t.dataset.c === 'gset') { gymSetInput(t); return; } const f = t.closest && t.closest('#schedForm'); if (f) schedPreview(f); });
+  document.addEventListener('input', (e) => { const t = e.target; if (t.dataset && t.dataset.c === 'gset') { gymSetInput(t); return; } if (t.dataset && ui.rform && (t.dataset.c === 'rf-name' || t.dataset.c === 'rf-qty')) { if (t.dataset.c === 'rf-name') ui.rform.name = t.value; else { const it = ui.rform.items[Number(t.dataset.i)]; if (it) it.qty = Number(t.value) || 0; const box = $('#rfTotal'); if (box) { const d = box.querySelector('div'); if (d) d.textContent = recipeFormTotal(); } } return; } const f = t.closest && t.closest('#schedForm'); if (f) schedPreview(f); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSheet(); });
   S.subscribe((kind) => { if (!isEditing()) render(); if (kind !== 'remote') sync.schedule(); });
   sync.onStatus(() => { if (ui.tab === 'ajustes' && !isEditing()) render(); });
