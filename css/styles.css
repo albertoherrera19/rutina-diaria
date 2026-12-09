@@ -446,3 +446,5 @@ a { color: var(--accent); text-underline-offset: 3px; }
 .irow .unit, .unit-b { color: var(--text-2); font-size: 13.5px; }
 .irow .icobtn { width: 40px; height: 44px; background: transparent; border: 0; }
 .unit-b { min-height: 44px; display: flex; align-items: center; }
+.sec-t { font: inherit; font-stretch: 75%; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text); }
+.sec-t .sec-sum { text-transform: none; letter-spacing: 0; font-stretch: 100%; }
