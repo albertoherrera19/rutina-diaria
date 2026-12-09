@@ -2,6 +2,8 @@
 import * as store from './store.js';
 
 const SKEY = 'rutina:sync';
+// URL pública del Apps Script. Sola no da acceso: sin la clave el servidor rechaza todo.
+export const DEFAULT_URL = 'https://script.google.com/macros/s/AKfycbwb9XVCp8fPCXeM2Io6HY6DUxh3Wou2fR-f4Kc54fq-HNsDYByN7X665zsqtaTXjI9ELw/exec';
 let cfg = { url: '', key: '', lastPull: 0, lastOk: 0, lastError: '' };
 let status = 'idle'; // idle | busy | ok | err
 let timer = null;
@@ -13,6 +15,7 @@ function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* noop *
 
 export function loadSync() {
   try { const raw = lsGet(SKEY); if (raw) cfg = { ...cfg, ...JSON.parse(raw) }; } catch (e) { /* noop */ }
+  if (!cfg.url) cfg.url = DEFAULT_URL;
 }
 function saveSync() { lsSet(SKEY, JSON.stringify(cfg)); }
 function notify() { listeners.forEach((fn) => { try { fn(); } catch (e) { /* noop */ } }); }
@@ -20,7 +23,7 @@ export function onStatus(fn) { listeners.add(fn); }
 export function getSyncInfo() { return { url: cfg.url, key: cfg.key, lastOk: cfg.lastOk, lastError: cfg.lastError, status, configured: isConfigured(), pending: store.pendingCount() }; }
 export function isConfigured() { return !!(cfg.url && cfg.key); }
 export function setCredentials(url, key) {
-  cfg.url = (url || '').trim(); cfg.key = (key || '').trim(); cfg.lastPull = 0; cfg.lastError = '';
+  cfg.url = (url || '').trim() || DEFAULT_URL; cfg.key = (key || '').trim(); cfg.lastPull = 0; cfg.lastError = '';
   saveSync(); status = 'idle'; notify();
 }
 
