@@ -39,16 +39,39 @@ export function inkFor(accent) {
   if (a.r >= 4.5) return a.c;
   return best(['#000000', '#ffffff']).c;
 }
+// Tono (0-360) y saturación (0-1) de un color.
+export function hueSat(hex) {
+  const [r, g, b] = (hexToRgb(hex) || [0, 0, 0]).map((v) => v / 255);
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn, l = (mx + mn) / 2;
+  if (!d) return [0, 0];
+  const s = d / (1 - Math.abs(2 * l - 1));
+  let h = mx === r ? ((g - b) / d) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return [Math.round((h * 60 + 360) % 360), s];
+}
+// Superficies oscuras teñidas con el tono del acento (fondo, tarjetas, líneas, textos secundarios).
+export function surfaces(t) {
+  const neutral = t.id === 'blanco' || t.id === 'negro';
+  const [h, s0] = hueSat(t.accent);
+  const s = neutral ? 0 : Math.min(60, Math.max(28, s0 * 60));
+  const L = t.id === 'negro' ? [2, 4, 8, 11] : [6, 8.5, 12, 16];
+  const hsl = (l, sat = s) => `hsl(${h} ${sat}% ${l}%)`;
+  return {
+    '--bg': hsl(L[0]), '--bg-2': hsl(L[1]), '--card': hsl(L[2]), '--card-2': hsl(L[3]),
+    '--line': neutral ? 'rgba(255,255,255,0.10)' : `hsl(${h} 90% 75% / 0.12)`,
+    '--text': hsl(96, neutral ? 0 : 40), '--text-2': hsl(74, neutral ? 0 : 25), '--text-3': hsl(58, neutral ? 0 : 18),
+  };
+}
 // Variables CSS de un tema.
 export function vars(id) {
   const t = themeById(id), ink = inkFor(t.accent);
-  return { '--accent': t.accent, '--accent-2': t.accent2, '--accent-ink': ink, '--ink-contrast': contrast(t.accent, ink).toFixed(2), theme: t.accent };
+  return { '--accent': t.accent, '--accent-2': t.accent2, '--accent-ink': ink, '--ink-contrast': contrast(t.accent, ink).toFixed(2), ...surfaces(t), theme: t.accent };
 }
 // Aplica el tema al documento y al <meta name="theme-color">.
 export function applyTheme(id, doc = (typeof document !== 'undefined' ? document : null)) {
   if (!doc) return null;
   const v = vars(id), st = doc.documentElement.style;
-  st.setProperty('--accent', v['--accent']); st.setProperty('--accent-2', v['--accent-2']); st.setProperty('--accent-ink', v['--accent-ink']);
+  for (const [k, val] of Object.entries(v)) if (k.startsWith('--') && k !== '--ink-contrast') st.setProperty(k, val);
+  try { localStorage.setItem('rutina:theme', JSON.stringify({ bg: v['--bg'], vars: Object.fromEntries(Object.entries(v).filter(([k]) => k.startsWith('--'))), meta: v.theme })); } catch (e) {}
   const m = doc.querySelector('meta[name="theme-color"]'); if (m) m.setAttribute('content', v.theme);
   return v;
 }

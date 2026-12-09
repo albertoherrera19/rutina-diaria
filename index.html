@@ -6,6 +6,7 @@
   <title>Rutina diaria</title>
   <meta name="description" content="Mi rutina diaria: hábitos, comidas, agua y sueño.">
   <meta name="theme-color" content="#19c3e6">
+  <script>try{var T=JSON.parse(localStorage.getItem("rutina:theme"));if(T){for(var k in T.vars)document.documentElement.style.setProperty(k,T.vars[k]);document.querySelector('meta[name="theme-color"]').content=T.meta;}}catch(e){}</script>
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -16,9 +17,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&display=swap">
-  <link rel="stylesheet" href="css/styles.css?v=15">
+  <link rel="stylesheet" href="css/styles.css?v=16">
   <style>
-    #splash { position: fixed; inset: 0; z-index: 9999; background: #061019; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; opacity: 1; transition: opacity 0.25s ease; }
+    #splash { position: fixed; inset: 0; z-index: 9999; background: var(--bg, #061019); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; opacity: 1; transition: opacity 0.25s ease; }
     #splash.out { opacity: 0; pointer-events: none; }
     #splash img { width: 112px; height: 112px; border-radius: 26px; display: block; }
     #splash span { font: 700 13px/1 "Archivo", "Arial Narrow", sans-serif; font-stretch: 62%; letter-spacing: 0.42em; text-indent: 0.42em; color: #8fa3ad; }
