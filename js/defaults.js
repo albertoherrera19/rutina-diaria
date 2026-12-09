@@ -38,6 +38,7 @@ export function defaultConfig() {
     ],
     waterGoalMl: 3000,
     waterMaxPerHourMl: 500,
+    waterSchedule: { start: '08:00', end: '22:00', intervalMin: 60, doseMl: 500 },
     kcalGoal: 3000,
     sleep: { wakeFrom: '08:00', wakeTo: '09:00', bedFrom: '22:30', bedTo: '00:00' },
     melatonin: { maxConsecutive: 2 },

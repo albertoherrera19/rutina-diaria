@@ -39,6 +39,7 @@ function normalize(s) {
   const out = { config: { ...def, ...(s && s.config ? s.config : {}) }, days: (s && s.days) || {}, meta: { updatedAt: 0, configUpdatedAt: 0, ...((s && s.meta) || {}) } };
   out.config.sleep = { ...def.sleep, ...(out.config.sleep || {}) };
   out.config.melatonin = { ...def.melatonin, ...(out.config.melatonin || {}) };
+  out.config.waterSchedule = { ...def.waterSchedule, ...(out.config.waterSchedule || {}) };
   if (!Array.isArray(out.config.habits)) out.config.habits = def.habits;
   if (!Array.isArray(out.config.meals)) out.config.meals = def.meals;
   return out;
@@ -168,6 +169,37 @@ export function waterTotal(k) { return (getDay(k).water || []).reduce((a, e) => 
 export function waterLastHour(k) {
   const lim = Date.now() - 60 * 60 * 1000;
   return (getDay(k).water || []).reduce((a, e) => (new Date(e.t).getTime() >= lim ? a + (e.ml || 0) : a), 0);
+}
+// Hora a la que se puede volver a tomar sin pasar el máximo por hora (Date), o null si ya se puede.
+export function waterNextOk(k, mx) {
+  const now = Date.now(), lim = now - 3600000;
+  const win = (getDay(k).water || []).map((e) => ({ t: new Date(e.t).getTime(), ml: e.ml || 0 })).filter((e) => e.t >= lim).sort((a, b) => a.t - b.t);
+  let sum = win.reduce((a, e) => a + e.ml, 0);
+  if (sum < mx) return null;
+  for (const e of win) { sum -= e.ml; if (sum < mx) return new Date(e.t + 3600000); }
+  return null;
+}
+// Valida el horario: devuelve texto de error o ''.
+export function validateWaterSchedule(s, mx = 500) {
+  const a = toMin(s.start), b = toMin(s.end);
+  if (a == null || b == null) return 'Pon una hora de inicio y de fin válidas.';
+  if (b <= a) return 'La hora de fin debe ser después de la de inicio.';
+  if (!(s.intervalMin >= 15)) return 'Las tomas pueden ser como mínimo cada 15 min.';
+  if (!(s.doseMl > 0)) return 'Pon cuántos ml por toma.';
+  if (s.doseMl * (60 / s.intervalMin) > mx + 1e-9) return `Máximo ${mx} ml por hora: con tomas cada ${s.intervalMin} min, cada toma puede ser de hasta ${Math.floor(mx * s.intervalMin / 60)} ml`;
+  return '';
+}
+// Tomas del día según el horario; la última se recorta para no pasar la meta.
+export function waterSlots(cfg) {
+  const s = cfg.waterSchedule || {}, goal = cfg.waterGoalMl || 3000;
+  const a = toMin(s.start), b = toMin(s.end), step = Math.max(15, Number(s.intervalMin) || 60), dose = Number(s.doseMl) || 0;
+  const slots = []; let cum = 0;
+  if (a == null || b == null || b < a || dose <= 0) return { slots, reach: 0, goal };
+  for (let m = a; m <= b && cum < goal; m += step) {
+    const ml = Math.min(dose, goal - cum); cum += ml;
+    slots.push({ min: m, ml, cum });
+  }
+  return { slots, reach: cum, goal };
 }
 export function waterExpected(goal) { const m = nowMin(); const f = Math.min(1, Math.max(0, (m - 8 * 60) / (14 * 60))); return Math.round(goal * f); }
 

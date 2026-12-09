@@ -54,12 +54,13 @@ const DAYS = ['D', 'L', 'M', 'M', 'J', 'V', 'S'];
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmtN = (n) => Math.round(n).toLocaleString('es-PE');
-const dFull = new Intl.DateTimeFormat('es-PE', { weekday: 'long', day: 'numeric', month: 'long' });
+const dFmt = new Intl.DateTimeFormat('es-PE', { weekday: 'long', day: 'numeric', month: 'long' });
+const dFull = { format: (d) => { const t = dFmt.format(d).toLowerCase(); return t.charAt(0).toUpperCase() + t.slice(1); } };
 const dShort = new Intl.DateTimeFormat('es-PE', { weekday: 'short', day: 'numeric', month: 'short' });
 const dMon = new Intl.DateTimeFormat('es-PE', { day: 'numeric', month: 'short' });
 const uid = () => 'x' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
-const ui = { tab: 'hoy', date: S.todayKey(), followToday: true, weekAnchor: S.todayKey(), habSub: 'list', pop: null, toast: '' };
+const ui = { tab: 'hoy', date: S.todayKey(), followToday: true, weekAnchor: S.todayKey(), habSub: 'list', waterAll: false, pop: null, toast: '' };
 
 function toast(msg) {
   const el = document.createElement('div'); el.className = 'toast'; el.textContent = msg; document.body.appendChild(el);
@@ -164,14 +165,60 @@ function mealsSection(k, cfg) {
 function waterSection(k, cfg, isToday) {
   const total = S.waterTotal(k), goal = cfg.waterGoalMl || 3000;
   const entries = S.getDay(k).water || [];
+  const mx = cfg.waterMaxPerHourMl || 500;
   let alerts = '';
   if (isToday) {
-    const lastH = S.waterLastHour(k), mx = cfg.waterMaxPerHourMl || 500;
-    if (lastH > mx) alerts += alertBox(`Llevas <b>${fmtN(lastH)} ml en la última hora</b> (más de ${fmtN(mx)} ml). Riesgo de hiponatremia: ve más lento.`, 'bad');
+    const lastH = S.waterLastHour(k);
+    if (lastH > mx) {
+      const ok = S.waterNextOk(k, mx);
+      alerts += alertBox(`<b>¡Ojo! Llevas ${fmtN(lastH)} ml en la última hora</b> (el máximo es ${fmtN(mx)} ml). Riesgo de hiponatremia: para de tomar agua por ahora.${ok ? ` Podrás volver a tomar desde las <b>${S.fmtMin(ok.getHours() * 60 + ok.getMinutes())}</b>.` : ''}`, 'bad');
+    }
     const exp = S.waterExpected(goal), h = new Date().getHours();
     if (h >= 10 && h < 23 && total < exp - 500 && total < goal) alerts += alertBox(`Vas atrasado con el agua: a esta hora deberías llevar unos <b>${fmtN(exp)} ml</b> y llevas ${fmtN(total)}. Toma de a poco, sin apuro.`);
   }
-  return `<section class="sec"><div class="sec-h"><span class="dot" style="--c:var(--tarde)"></span>Agua</div>${alerts}<div class="card" style="${alerts ? 'margin-top:8px' : ''}"><div class="row"><div class="grow"><div class="water-big">${fmtN(total)} <span class="muted small" style="font-weight:600">/ ${fmtN(goal)} ml</span></div></div></div><div class="bar" style="--c:var(--tarde);margin-top:10px"><i style="width:${Math.min(100, (total / goal) * 100)}%"></i></div><div class="btns"><button class="btn blue" data-a="water" data-v="250">+250</button><button class="btn blue" data-a="water" data-v="500">+500</button><button class="btn blue" data-a="water-custom">Otro</button><button class="btn" data-a="water-undo" ${entries.length ? '' : 'disabled style="opacity:.4"'} aria-label="Deshacer último">${ico('undo')}</button></div></div></section>`;
+  // horario: asignar lo registrado (acumulado) a las tomas en orden
+  const { slots, reach } = S.waterSlots(cfg);
+  const nowM = S.nowMin();
+  let curIdx = -1;
+  const st = slots.map((sl, i) => {
+    if (total >= sl.cum) return 'done';
+    if (!isToday) return 'pend';
+    if (sl.min <= nowM) { if (curIdx < 0) { curIdx = i; return nowM < sl.min + (cfg.waterSchedule.intervalMin || 60) ? 'now' : 'late'; } return 'late'; }
+    return 'pend';
+  });
+  const LBL = { done: 'Hecha', now: 'Ahora', late: 'Atrasada', pend: 'Pendiente' };
+  const nextIdx = curIdx >= 0 ? curIdx : st.indexOf('pend');
+  const open = ui.waterAll;
+  const rowHtml = (sl, i) => {
+    const cur = i === curIdx;
+    const btn = cur ? `<button class="btn blue wslot-btn" data-a="water" data-v="${sl.ml}">Tomar ${fmtN(sl.ml)} ml</button>` : '';
+    return `<div class="wslot ${st[i]} ${cur ? 'cur' : ''}"><span class="wslot-t">${S.fmtMin(sl.min)}</span><span class="wslot-ml">${fmtN(sl.ml)} ml</span><span class="wslot-s">${LBL[st[i]]}</span>${btn}</div>`;
+  };
+  let list = '';
+  if (slots.length) {
+    const shown = open ? slots.map((sl, i) => rowHtml(sl, i)).join('') : (nextIdx >= 0 ? rowHtml(slots[nextIdx], nextIdx) : `<div class="wslot done"><span class="wslot-s">Ya cumpliste todas las tomas de hoy</span></div>`);
+    const short = reach < goal ? `<p class="tiny" style="margin-top:8px">Con este horario llegas a <b>${fmtN(reach)} ml</b> de ${fmtN(goal)}.</p>` : '';
+    list = `<div class="wsched"><div class="wsched-h"><span>Tomas de hoy</span><button class="btn ghost wlink" data-a="water-all">${open ? 'Ocultar' : 'Ver todas'} (${slots.length})</button></div><div class="wslots">${shown}</div>${short}</div>`;
+  }
+  return `<section class="sec"><div class="sec-h"><span class="dot" style="--c:var(--tarde)"></span>Agua</div>${alerts}<div class="card" style="${alerts ? 'margin-top:8px' : ''}"><div class="row"><div class="grow"><div class="water-big">${fmtN(total)} <span class="muted small" style="font-weight:600">/ ${fmtN(goal)} ml</span></div></div></div><div class="bar" style="--c:var(--tarde);margin-top:10px"><i style="width:${Math.min(100, (total / goal) * 100)}%"></i></div><p class="water-rule">${ico('alert', 'width="16" height="16"')}No tomes más de ${fmtN(mx)} ml en 1 hora</p>${list}<div class="btns"><button class="btn blue" data-a="water" data-v="250">+250</button><button class="btn blue" data-a="water" data-v="500">+500</button><button class="btn blue" data-a="water-custom">Otro</button><button class="btn" data-a="water-undo" ${entries.length ? '' : 'disabled style="opacity:.4"'} aria-label="Deshacer último">${ico('undo')}</button></div><div class="btns" style="margin-top:8px"><button class="btn ghost block" data-a="water-sched">${ico('edit')}Editar horario</button></div></div></section>`;
+}
+
+function schedPreview(f) {
+  const cfg = S.getConfig(), mx = cfg.waterMaxPerHourMl || 500;
+  const sch = { start: f.start.value, end: f.end.value, intervalMin: Math.round(Number(f.intervalMin.value)), doseMl: Math.round(Number(f.doseMl.value)) };
+  const err = S.validateWaterSchedule(sch, mx);
+  const box = f.querySelector('#schedPrev'), btn = f.querySelector('[type=submit]');
+  if (err) { box.innerHTML = alertBox(esc(err), 'bad'); btn.disabled = true; btn.style.opacity = '.4'; return null; }
+  btn.disabled = false; btn.style.opacity = '';
+  const { slots, reach, goal } = S.waterSlots({ ...cfg, waterSchedule: sch });
+  const chips = slots.map((s) => `<span class="tag">${S.fmtMin(s.min)} · ${fmtN(s.ml)}</span>`).join(' ');
+  box.innerHTML = `<div class="small muted" style="margin-bottom:6px">${slots.length} tomas · ${reach >= goal ? `llegas a la meta de ${fmtN(goal)} ml` : `con este horario llegas a <b>${fmtN(reach)} ml</b> de ${fmtN(goal)}`}</div><div class="wchips">${chips}</div>`;
+  return sch;
+}
+function schedSheet() {
+  const s = S.getConfig().waterSchedule;
+  openSheet(`<h2>Horario de agua</h2><form id="schedForm"><div class="time-grid"><label class="fld"><span>Inicio</span><input class="inp" name="start" type="time" required value="${esc(s.start)}"></label><label class="fld"><span>Fin</span><input class="inp" name="end" type="time" required value="${esc(s.end)}"></label><label class="fld"><span>Intervalo (min)</span><input class="inp" name="intervalMin" type="number" inputmode="numeric" min="15" step="5" required value="${esc(s.intervalMin)}"></label><label class="fld"><span>ml por toma</span><input class="inp" name="doseMl" type="number" inputmode="numeric" min="50" step="50" required value="${esc(s.doseMl)}"></label></div><p class="tiny">No tomes más de ${fmtN(S.getConfig().waterMaxPerHourMl || 500)} ml en 1 hora.</p><div id="schedPrev"></div><div class="btns"><button class="btn pri" type="submit" style="flex:1">Guardar</button><button class="btn" type="button" data-a="close">Cancelar</button></div></form>`);
+  schedPreview($('#schedForm'));
 }
 
 // ---------- vista SEMANA ----------
@@ -318,6 +365,10 @@ function addWater(ml) {
   const k = ui.date, isToday = k === S.todayKey();
   const t = isToday ? new Date().toISOString() : new Date(S.parseKey(k).setHours(12, 0, 0, 0)).toISOString();
   S.updateDay(k, (d) => { d.water = d.water || []; d.water.push({ t, ml }); });
+  if (isToday) {
+    const mx = S.getConfig().waterMaxPerHourMl || 500;
+    if (S.waterLastHour(k) > mx) { const ok = S.waterNextOk(k, mx); toast(`Ojo: pasaste ${mx} ml en 1 hora.${ok ? ' Vuelve a tomar desde las ' + S.fmtMin(ok.getHours() * 60 + ok.getMinutes()) + '.' : ''}`); }
+  }
 }
 function move(arr, i, dir) { const j = i + dir; if (j < 0 || j >= arr.length) return; [arr[i], arr[j]] = [arr[j], arr[i]]; }
 
@@ -334,6 +385,8 @@ function onClick(e) {
     }
     case 'water': addWater(Number(el.dataset.v)); break;
     case 'water-custom': waterSheet(); break;
+    case 'water-all': ui.waterAll = !ui.waterAll; render(); break;
+    case 'water-sched': schedSheet(); break;
     case 'water-undo': S.updateDay(k, (d) => { if (d.water && d.water.length) d.water.pop(); }); break;
     case 'quality': S.updateDay(k, (d) => { d.sleep = d.sleep || {}; const v = Number(el.dataset.v); d.sleep.quality = d.sleep.quality === v ? null : v; }); break;
     case 'mel': S.updateDay(k, (d) => { const v = el.dataset.v === '1'; d.melatonin = d.melatonin === v ? null : v; }); break;
@@ -400,6 +453,10 @@ function onChange(e) {
 function onSubmit(e) {
   const f = e.target; e.preventDefault();
   if (f.id === 'syncForm') { saveSyncForm(); toast(sync.isConfigured() ? 'Guardado.' : 'Guardado (modo solo local).'); if (sync.isConfigured()) sync.syncNow(); render(); return; }
+  if (f.id === 'schedForm') {
+    const sch = schedPreview(f); if (!sch) return;
+    S.updateConfig((c) => { c.waterSchedule = sch; }); closeSheet(); toast('Horario guardado.'); return;
+  }
   if (f.id === 'waterForm') { const ml = Math.round(Number(f.ml.value)); if (ml > 0) { addWater(ml); closeSheet(); } return; }
   if (f.id === 'habForm') {
     const id = f.dataset.id, fd = new FormData(f), ftype = fd.get('ftype');
@@ -454,6 +511,7 @@ function init() {
   document.addEventListener('click', (e) => { const tab = e.target.closest('[data-tab]'); if (tab) { setTab(tab.dataset.tab); return; } onClick(e); });
   document.addEventListener('change', onChange);
   document.addEventListener('submit', onSubmit);
+  document.addEventListener('input', (e) => { const f = e.target.closest && e.target.closest('#schedForm'); if (f) schedPreview(f); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSheet(); });
   S.subscribe((kind) => { if (!isEditing()) render(); if (kind !== 'remote') sync.schedule(); });
   sync.onStatus(() => { if (ui.tab === 'ajustes' && !isEditing()) render(); });
