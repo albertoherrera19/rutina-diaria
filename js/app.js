@@ -78,8 +78,8 @@ function toast(msg) {
 
 // ---------- componentes ----------
 function ring(pct) {
-  const r = 30, c = 2 * Math.PI * r, off = c * (1 - Math.min(100, pct) / 100);
-  return `<div class="ring" role="img" aria-label="Progreso del día ${pct}%"><svg viewBox="0 0 72 72"><circle class="trk" cx="36" cy="36" r="${r}" fill="none" stroke-width="7"/><circle class="bar" cx="36" cy="36" r="${r}" fill="none" stroke-width="7" stroke-dasharray="${c.toFixed(1)}" stroke-dashoffset="${off.toFixed(1)}"/></svg><div class="ring-n">${pct}%</div></div>`;
+  const v = Math.max(0, Math.min(100, Math.round(pct)));
+  return `<div class="stk" role="img" aria-label="Progreso ${v}%"><span class="stk-k">Avance</span><b class="stk-n">${v}<small>%</small></b><span class="stk-bar"><i style="width:${v}%"></i></span></div>`;
 }
 const chk = (on) => `<span class="chk ${on ? 'on' : ''}">${ico('check', 'stroke-width="3"')}</span>`;
 const alertBox = (txt, kind = '', icon = 'alert') => `<div class="alert ${kind}">${ico(icon)}<div>${txt}</div></div>`;

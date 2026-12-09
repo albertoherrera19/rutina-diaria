@@ -1,50 +1,32 @@
 /* Rutina diaria - estilos. Mobile-first. */
 :root {
-  --bg: #121315;
-  --bg-2: #1a1b1e;
-  --card: #1f2024;
-  --card-2: #272830;
-  --line: rgba(255, 255, 255, 0.08);
-  --text: #f1efe9;
-  --text-2: #a9a8a3;
-  --text-3: #75746f;
-  --accent: #f5b83d;
-  --accent-ink: #231a05;
-  --ok: #a3d65c;
-  --warn: #ff9f43;
-  --bad: #ff6b6b;
-  --manana: #f5b83d;
-  --tarde: #5aa9ff;
-  --noche: #a78bfa;
-  --radius: 16px;
-  --radius-s: 12px;
+  /* Mundo: caja de zapatillas. Siempre oscuro; la tapa (cabecera) es cyan. */
+  --bg: #061019;
+  --bg-2: #0a1824;
+  --card: #0e1f2d;
+  --card-2: #15293a;
+  --line: rgba(150, 220, 255, 0.11);
+  --text: #eaf6fb;
+  --text-2: #a8c3d0;
+  --text-3: #7f9cab;
+  --accent: #19c3e6;
+  --accent-2: #3d7bff;
+  --accent-ink: #03141c;
+  --label: #f3f6f4;
+  --label-ink: #0a1014;
+  --ok: #4fe3a1;
+  --warn: #ffb547;
+  --bad: #ff5d6c;
+  --manana: #ffcf5c;
+  --tarde: #46b6ff;
+  --noche: #9a8cff;
+  --radius: 14px;
+  --radius-s: 10px;
   --gutter: 16px;
-  --shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
-  --font: "Plus Jakarta Sans", "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --shadow: 0 10px 30px rgba(0, 6, 12, 0.5);
+  --font: "Archivo", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
   color-scheme: dark;
-}
-@media (prefers-color-scheme: light) {
-  :root {
-    --bg: #f6f4ee;
-    --bg-2: #ecE9e0;
-    --card: #ffffff;
-    --card-2: #f1eee6;
-    --line: rgba(20, 20, 20, 0.09);
-    --text: #1c1b18;
-    --text-2: #5f5d56;
-    --text-3: #8e8c85;
-    --accent: #d98e04;
-    --accent-ink: #ffffff;
-    --ok: #5c9a14;
-    --warn: #c46a0a;
-    --bad: #d63b3b;
-    --manana: #d98e04;
-    --tarde: #2a79d6;
-    --noche: #7452e0;
-    --shadow: 0 6px 24px rgba(40, 30, 10, 0.1);
-    color-scheme: light;
-  }
 }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -342,3 +324,86 @@ svg { display: block; }
 textarea.inp { resize: vertical; font: inherit; }
 .lsel { margin-bottom: 4px; }
 .wbell { width: 36px; height: 36px; background: transparent; border: 0; }
+
+/* =========================================================
+   Rediseño "caja de zapatillas" (azul-cyan, siempre oscuro)
+   ========================================================= */
+html, body { font-stretch: 100%; font-variant-numeric: tabular-nums; }
+::selection { background: var(--accent); color: var(--accent-ink); }
+input, textarea { caret-color: var(--accent); }
+html { scrollbar-color: var(--card-2) var(--bg); scrollbar-width: thin; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+a { color: var(--accent); text-underline-offset: 3px; }
+
+/* La tapa de la caja: cabecera cyan a todo lo ancho */
+.hdr { position: relative; margin: 0 calc(-1 * var(--gutter)) 4px; padding: calc(22px + env(safe-area-inset-top)) var(--gutter) 20px; background: var(--accent); color: var(--accent-ink); align-items: flex-end; }
+.hdr::after { content: ""; position: absolute; left: 0; right: 0; bottom: -6px; height: 6px; background: linear-gradient(rgba(0, 0, 0, 0.35), transparent); pointer-events: none; }
+@media (min-width: 600px) { .hdr { border-radius: 0 0 18px 18px; } }
+.hdr-eyebrow { display: none; }
+.hdr-title { font-stretch: 62%; font-weight: 850; font-size: clamp(34px, 10vw, 46px); line-height: 0.92; letter-spacing: -0.01em; text-transform: uppercase; text-wrap: balance; }
+.hdr .icobtn { background: rgba(3, 20, 28, 0.1); border-color: rgba(3, 20, 28, 0.22); color: var(--accent-ink); }
+.hdr .icobtn[disabled] { opacity: 0.35; }
+.hdr .muted, .hdr .tiny, .hdr small { color: rgba(3, 20, 28, 0.72); }
+
+/* Firma: el sticker de talla con el avance del día */
+.stk { flex: none; width: 92px; background: var(--label); color: var(--label-ink); border-radius: 6px; padding: 7px 9px 8px; box-shadow: 0 6px 14px rgba(3, 20, 28, 0.35); transform: rotate(-3deg); display: flex; flex-direction: column; gap: 2px; }
+.stk-k { font-size: 10px; font-weight: 800; letter-spacing: 0.14em; text-transform: uppercase; border-bottom: 1.5px solid var(--label-ink); padding-bottom: 3px; }
+.stk-n { font-stretch: 62%; font-weight: 900; font-size: 38px; line-height: 0.95; letter-spacing: -0.01em; }
+.stk-n small { font-size: 18px; font-weight: 800; margin-left: 1px; }
+.stk-bar { display: block; height: 5px; background: rgba(10, 16, 20, 0.14); border-radius: 2px; overflow: hidden; }
+.stk-bar i { display: block; height: 100%; background: var(--label-ink); transition: width 0.7s var(--ease); }
+
+/* Títulos de sección: impresos en la caja, con regla */
+.sec { margin-top: 26px; }
+.sec-h { font-stretch: 75%; font-size: 15px; font-weight: 800; letter-spacing: 0.06em; color: var(--text); margin-bottom: 10px; }
+.sec-h::after { content: ""; flex: 1; height: 1px; background: var(--line); margin-left: 4px; }
+.sec-h .sp { display: none; }
+.sec-h .dot { width: 9px; height: 9px; border-radius: 2px; }
+.sec-h svg { color: var(--accent); }
+
+/* Superficies */
+.card, .item, .li, .wd, .all-g ul { border-radius: var(--radius); }
+.item { min-height: 58px; }
+.item:active, .gx:active, .gcard:active { background: var(--card-2); }
+.item.done { background: color-mix(in srgb, var(--c, var(--accent)) 10%, var(--card)); }
+.item-ico { border-radius: 9px; }
+.item-name { font-weight: 650; }
+.tag { border-radius: 4px; font-stretch: 80%; letter-spacing: 0.06em; }
+
+/* Check: casilla de talla, cuadrada */
+.chk { border-radius: 9px; border-color: color-mix(in srgb, var(--text-3) 80%, transparent); }
+.on .chk, .chk.on { box-shadow: 0 4px 12px color-mix(in srgb, var(--c, var(--accent)) 35%, transparent); }
+@keyframes pop { 0% { transform: scale(0.82) rotate(-6deg); } 60% { transform: scale(1.12) rotate(2deg); } 100% { transform: scale(1) rotate(0); } }
+
+/* Botones y controles */
+.btn, .pill, .cbtn, .icobtn, .gchip, .gpart, .gs-u, .inp, .face, .days span, .icons span, .stat, .wslot { border-radius: var(--radius-s); }
+.btn { font-weight: 750; letter-spacing: 0.01em; }
+.btn.pri { box-shadow: 0 6px 16px rgba(25, 195, 230, 0.22); }
+.btn.blue { background: color-mix(in srgb, var(--accent-2) 20%, var(--card)); color: #9cc0ff; border-color: color-mix(in srgb, var(--accent-2) 45%, transparent); }
+.gchip { font-stretch: 85%; font-weight: 800; font-size: 14px; }
+.gchip.on, .days input:checked + span { background: var(--accent); color: var(--accent-ink); }
+.gpart.one { background: color-mix(in srgb, var(--accent) 14%, var(--card)); border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
+.gpart.one b { color: var(--accent); }
+.gpart b, .cnum, .water-big, .stat b, .gx-n, .meal-kcal, .wslot-t { font-stretch: 70%; }
+.water-big { font-size: 36px; font-weight: 900; }
+.bar > i { border-radius: 2px; }
+.bar { border-radius: 3px; }
+.inp { background: var(--bg-2); }
+.inp:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(25, 195, 230, 0.22); }
+.face.on { transform: none; }
+
+/* Semana */
+.wd.today { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.wd b { font-stretch: 70%; font-size: 18px; }
+
+/* Navegación inferior: la pestaña activa lleva una tira cyan */
+.nav { background: color-mix(in srgb, var(--bg) 94%, transparent); }
+.tab { position: relative; font-stretch: 85%; font-size: 11.5px; letter-spacing: 0.02em; }
+.tab.on::before { content: ""; position: absolute; top: 0; left: 28%; right: 28%; height: 3px; border-radius: 0 0 3px 3px; background: var(--accent); }
+.tab.on svg { transform: none; }
+
+/* Hojas */
+.sheet { background: var(--bg-2); border-radius: 18px 18px 0 0; box-shadow: inset 0 3px 0 var(--accent), var(--shadow); }
+.sheet h2 { font-stretch: 70%; font-weight: 850; font-size: 26px; text-transform: uppercase; letter-spacing: 0; }
+.toast { background: var(--label); color: var(--label-ink); border-radius: 8px; font-weight: 700; }
+.banner { background: color-mix(in srgb, var(--accent) 12%, var(--card)); border-color: color-mix(in srgb, var(--accent) 40%, transparent); }
