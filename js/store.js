@@ -34,7 +34,7 @@ let queue = new Set();
 const listeners = new Set();
 let saveTimer = null;
 
-function blankDay() { return { habits: {}, meals: {}, water: [], sleep: null, melatonin: null, skipped: false, gym: null, supps: {}, caffeine: [], updatedAt: 0 }; }
+function blankDay() { return { habits: {}, meals: {}, water: [], sleep: null, melatonin: null, skipped: false, gym: null, supps: {}, caffeine: [], hidden: {}, steps: null, updatedAt: 0 }; }
 
 function normalize(s) {
   const def = defaultConfig();
@@ -43,14 +43,32 @@ function normalize(s) {
   out.config.melatonin = { ...def.melatonin, ...(out.config.melatonin || {}) };
   out.config.waterSchedule = { ...def.waterSchedule, ...(out.config.waterSchedule || {}) };
   if (!Array.isArray(out.config.habits)) out.config.habits = def.habits;
+  const srcCfg = s && s.config ? s.config : null, fresh = !srcCfg, mig = { ...((srcCfg && srcCfg.mig) || {}) };
+  // migraciones del lote 2 (una sola vez, sin pisar lo del usuario)
+  if (!fresh && !mig.lote2) {
+    const hb = out.config.habits;
+    if (!hb.some((x) => x && x.id === 'lavar-cara-noche')) {
+      const night = def.habits.find((x) => x.id === 'lavar-cara-noche');
+      const at = hb.findIndex((x) => x && x.id === 'retinol');
+      if (at >= 0) hb.splice(at, 0, { ...night }); else hb.push({ ...night });
+    }
+    const m = hb.find((x) => x && x.id === 'lavar-cara');
+    if (m && m.name === 'Lavar cara (CeraVe)') m.name = 'Lavar cara (CeraVe) mañana';
+  }
+  out.config.habits = out.config.habits.map((x) => (x && x.fasting === undefined && x.id === 'hipopresivos' ? { ...x, fasting: true } : x));
+  out.config.showMelatonin = out.config.showMelatonin !== false;
+  out.config.ui = F.normalizeUi(srcCfg && srcCfg.ui);
   // comidas: alimentos, recetas, tiempos y metas (migra las comidas viejas sin pisar lo del usuario)
   if (!Array.isArray(out.config.foods)) out.config.foods = def.foods;
   if (!Array.isArray(out.config.recipes)) out.config.recipes = def.recipes;
+  out.config.foods = F.migrateFoods(out.config.foods);
   out.config.meals = F.migrateMeals(out.config.meals);
   out.config.goals = F.migrateGoals(s && s.config ? s.config : {});
   delete out.config.kcalGoal;
   out.config.hoyLayout = F.normalizeLayout(out.config.hoyLayout);
   out.config.supplements = SP.normalizeSupplements(out.config.supplements);
+  if (!fresh && !mig.lote2) out.config.supplements = SP.dropUntouchedOld(out.config.supplements, out.days);
+  mig.lote2 = true; out.config.mig = mig;
   out.config.caffeine = SP.normalizeCaffeine(out.config.caffeine);
   // gimnasio: mezcla con los valores por defecto sin pisar lo del usuario
   const dg = def.gym, ug = (out.config.gym && typeof out.config.gym === 'object') ? out.config.gym : {}, ur = ug.rotations || {};
@@ -144,6 +162,15 @@ export function applyRows(rows) {
   return changed;
 }
 
+// Deshacer del comando por voz: vuelve a poner el día y la config como estaban (con marca nueva para que se sincronice).
+export function restore(k, dayData, cfgData) {
+  const now = Date.now();
+  if (dayData === null) { delete state.days[k]; queue.delete('day:' + k); }
+  else if (dayData) { state.days[k] = { ...blankDay(), ...dayData, updatedAt: now }; queue.add('day:' + k); state.meta.updatedAt = now; }
+  if (cfgData) { state.config = normalize({ config: cfgData, days: state.days }).config; state.meta.configUpdatedAt = now; state.meta.updatedAt = now; queue.add('config'); }
+  emit();
+}
+
 // ---------- exportar / importar ----------
 export function exportJSON() { return JSON.stringify({ app: 'rutina', version: 1, exportedAt: new Date().toISOString(), config: state.config, days: state.days, meta: state.meta }, null, 2); }
 export function importJSON(text) {
@@ -158,6 +185,17 @@ export function importJSON(text) {
 
 // ---------- lógica de hábitos ----------
 export function activeHabits() { return state.config.habits.filter((h) => !h.archived); }
+export function hiddenToday(k) { return getDay(k).hidden || {}; }
+// Ayunas roto: ese día ya hay una comida marcada como comida o una toma de cafeína.
+export function fastBroken(k) {
+  const d = getDay(k);
+  if (Array.isArray(d.caffeine) && d.caffeine.length) return true;
+  return state.config.meals.some((m) => mealState(k, m.id).eaten);
+}
+// Hábito "en ayunas" que ya no se pudo hacer ese día (no cuenta como pendiente).
+export function fastBlocked(h, k) { return !!h.fasting && habitCount(h, k) === 0 && fastBroken(k); }
+// Días que quedan de la semana (lun-dom), contando k.
+export function daysLeftInWeek(k) { return 7 - ((dow(k) + 6) % 7); }
 export function habitCount(h, k) { return (getDay(k).habits || {})[h.id] || 0; }
 export function perWeekDone(h, k) {
   const s = weekStart(k); let n = 0;
@@ -176,7 +214,8 @@ export function habitDue(h, k) {
 }
 // Hábitos que se muestran ese día (los hechos se muestran aunque ya no "toquen").
 export function habitsForDay(k) {
-  return activeHabits().filter((h) => habitDue(h, k) || habitCount(h, k) > 0);
+  const hid = hiddenToday(k);
+  return activeHabits().filter((h) => !hid[h.id] && (habitDue(h, k) || habitCount(h, k) > 0));
 }
 export function habitIsDone(h, k) { return habitCount(h, k) >= Math.max(1, h.timesPerDay || 1); }
 export function freqText(h) {
@@ -184,7 +223,7 @@ export function freqText(h) {
   const names = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
   if (f.type === 'weekdays') return (f.days || []).map((d) => names[d]).join(' · ') || 'sin días';
   if (f.type === 'perWeek') return `${f.n || 1} ${(f.n || 1) === 1 ? 'vez' : 'veces'} por semana`;
-  if (f.type === 'everyN') return (f.n || 1) === 1 ? 'todos los días' : `cada ${f.n} días`;
+  if (f.type === 'everyN') return (f.n || 1) === 1 ? 'todos los días' : (f.n === 2 ? 'interdiario (cada 2 días)' : `cada ${f.n} días`);
   return 'todos los días';
 }
 
@@ -238,6 +277,7 @@ export function dayProgress(k) {
   for (const h of habitsForDay(k)) {
     if (h.optional) continue;
     if ((h.freq || {}).type === 'perWeek' && habitCount(h, k) === 0 && perWeekDone(h, k) >= (h.freq.n || 1)) continue;
+    if (fastBlocked(h, k)) continue; // ya comiste: no se pudo, no cuenta como pendiente
     total++; if (habitIsDone(h, k)) done++;
   }
   for (const m of cfg.meals) { if (m.optional) continue; total++; if (mealState(k, m.id).eaten) done++; }

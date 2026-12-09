@@ -6,12 +6,32 @@ export const WARN_FRAC = 0.75;
 export const STRONG_IDS = ['c-volt', 'c-pre']; // Volt y pre-entreno: los que cuentan para "días seguidos"
 
 const sup = (id, name, dose, when) => ({ id, name, dose, when, have: false, archived: false });
-export const defaultSupplements = () => [
-  sup('su-creatina', 'Creatina', '5 g', 'post'),
-  sup('su-ashwagandha', 'Ashwagandha', '1 cápsula', 'noche'),
-  sup('su-vitaminas', 'Vitaminas', '1', 'manana'),
-  sup('su-proteina', 'Proteína en polvo', '1 scoop', 'post'),
+// Catálogo fijo (dosis y momento sugeridos, aproximados). config.supplements guarda solo los que el usuario agregó.
+export const CATALOG = [
+  { id: 'su-creatina', name: 'Creatina', dose: '5 g', when: 'post' },
+  { id: 'su-ashwagandha', name: 'Ashwagandha', dose: '1 cápsula', when: 'noche' },
+  { id: 'su-proteina', name: 'Proteína en polvo', dose: '1 scoop', when: 'post' },
+  { id: 'su-multi', name: 'Multivitamínico', dose: '1 tableta', when: 'manana' },
+  { id: 'su-vitd', name: 'Vitamina D', dose: '1.000–2.000 UI', when: 'manana' },
+  { id: 'su-omega3', name: 'Omega 3', dose: '1–2 cápsulas', when: 'tarde' },
+  { id: 'su-magnesio', name: 'Magnesio', dose: '200–400 mg', when: 'noche' },
+  { id: 'su-zinc', name: 'Zinc', dose: '10–15 mg', when: 'noche' },
+  { id: 'su-colageno', name: 'Colágeno', dose: '1 scoop (10 g)', when: 'manana' },
 ];
+export const defaultSupplements = () => ['su-creatina', 'su-ashwagandha'].map((id) => { const c = CATALOG.find((x) => x.id === id); return sup(c.id, c.name, c.dose, c.when); });
+// Del catálogo, los que aún no están agregados (por id o por nombre).
+export function catalogAvailable(cfg) {
+  const have = cfg.supplements || [], names = new Set(have.map((s) => String(s.name).trim().toLowerCase()));
+  return CATALOG.filter((c) => !have.some((s) => s.id === c.id) && !names.has(c.name.toLowerCase()));
+}
+export const supplementFromCatalog = (c) => sup(c.id, c.name, c.dose, c.when);
+// Migración (una sola vez): quita "Vitaminas" y "Proteína" de la plantilla vieja si siguen sin tocar
+// (have:false y nunca marcados en ningún día). `days` = state.days.
+export function dropUntouchedOld(list, days) {
+  const OLD = ['su-vitaminas', 'su-proteina'];
+  const touched = (id) => Object.values(days || {}).some((d) => d && d.supps && d.supps[id]);
+  return list.filter((s) => !(OLD.includes(s.id) && !s.have && !touched(s.id)));
+}
 export const defaultCaffeine = () => ({
   limit: 400,
   lateHour: '16:00',

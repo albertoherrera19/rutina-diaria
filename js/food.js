@@ -1,7 +1,7 @@
 // Lógica pura (sin DOM ni store): secciones de Hoy (orden/fijadas/plegadas), alimentos, recetas, comidas y sodio.
 
 // ---------- secciones de Hoy ----------
-export const SECTION_IDS = ['sueno', 'melatonina', 'tareas', 'gimnasio', 'manana', 'tarde', 'noche', 'suplementos', 'comidas', 'agua'];
+export const SECTION_IDS = ['sueno', 'tareas', 'gimnasio', 'manana', 'tarde', 'noche', 'suplementos', 'comidas', 'agua'];
 export const MAX_PINNED = 3;
 const uniq = (a) => [...new Set(a)];
 
@@ -30,6 +30,21 @@ export function toggleFold(l, id) {
   const i = l.collapsed.indexOf(id);
   if (i >= 0) l.collapsed.splice(i, 1); else l.collapsed.push(id);
 }
+// ---------- plegables genéricos (config.ui.folded: ids plegados; se sincroniza con la config) ----------
+// Conserva las demás claves de config.ui (la parte B añade el tema ahí).
+export function normalizeUi(u) {
+  const src = u && typeof u === 'object' ? u : {};
+  return { ...src, folded: Array.isArray(src.folded) ? uniq(src.folded.filter((i) => typeof i === 'string')) : [] };
+}
+export const isFolded = (cfg, id) => !!(cfg && cfg.ui && Array.isArray(cfg.ui.folded) && cfg.ui.folded.includes(id));
+// Muta cfg.ui.folded: pliega o despliega `id`. Devuelve true si queda plegado.
+export function toggleFolded(cfg, id) {
+  cfg.ui = normalizeUi(cfg.ui);
+  const i = cfg.ui.folded.indexOf(id);
+  if (i >= 0) { cfg.ui.folded.splice(i, 1); return false; }
+  cfg.ui.folded.push(id); return true;
+}
+
 // Sube/baja dentro de su grupo (fijadas con fijadas, el resto con el resto).
 export function moveSection(l, id, dir) {
   const swap = (a, i, j) => { [a[i], a[j]] = [a[j], a[i]]; };
@@ -76,18 +91,19 @@ export function defaultRecipes() {
     { id: 'snack', name: 'Ciabatta con plátano y miel', items: [it('ciabatta', 1), it('platano', 100), it('miel', 1)] },
   ];
 }
-const mt = (id, name, recipes, optional = false) => ({ id, name, recipes, optional, addsToTotal: true });
+export const DEFAULT_EXTRAS = ['sillao', 'mayonesa', 'salsa-tomate', 'sazonador'];
+const mt = (id, name, recipes, optional = false, extras = []) => ({ id, name, recipes, optional, addsToTotal: true, extras });
 // Los ids m1..m5 son los de las comidas viejas: así no se pierde lo marcado en días pasados.
 export function defaultMeals() {
   return [
     mt('m1', 'Desayuno', ['batido']),
     mt('m2', 'Media mañana', ['batido']),
-    mt('m4', 'Almuerzo', ['arroz-huevo-pollo', 'arroz-huevo']),
-    mt('m3', 'Cena', ['fideos-huevo', 'fideos-carne']),
+    mt('m4', 'Almuerzo', ['arroz-huevo-pollo', 'arroz-huevo'], false, DEFAULT_EXTRAS),
+    mt('m3', 'Cena', ['fideos-huevo', 'fideos-carne'], false, DEFAULT_EXTRAS),
     mt('m5', 'Snack', ['snack'], true),
   ];
 }
-export const DEFAULT_GOALS = { kcal: 3058, c: 413, p: 122, g: 102, na: 2000 };
+export const DEFAULT_GOALS = { kcal: 3058, c: 413, p: 122, g: 102, na: 2000, steps: 8000 };
 export function defaultGoals() { return { ...DEFAULT_GOALS }; }
 export const QUICK_EXTRAS = [
   { food: 'sillao', label: 'Sillao', qty: 1 },
@@ -100,6 +116,20 @@ export const QUICK_EXTRAS = [
 // Comidas viejas (sin `recipes`) -> tiempos nuevos conservando el id. Lo que no es de la plantilla se conserva
 // como tiempo sin recetas (usa sus kcal/macros viejos).
 export function migrateMeals(meals) {
+  return addMealExtras(migrateMealsBase(meals));
+}
+// meal.extras (alimentos que se ofrecen como chips): si falta, Almuerzo y Cena traen los de siempre; el resto []. No pisa lo del usuario.
+export function addMealExtras(meals) {
+  return meals.map((m) => (m && !Array.isArray(m.extras) ? { ...m, extras: (m.id === 'm4' || m.id === 'm3') ? [...DEFAULT_EXTRAS] : [] } : m));
+}
+// food.usualQty: cantidad habitual (por defecto la base de la porción; la salsa de tomate 50). No pisa lo del usuario.
+export function migrateFoods(foods) {
+  return foods.map((f) => (f && !(Number(f.usualQty) > 0) ? { ...f, usualQty: f.id === 'salsa-tomate' ? 50 : (Number(f.base) > 0 ? Number(f.base) : 1) } : f));
+}
+export const usualQty = (f) => (Number(f.usualQty) > 0 ? Number(f.usualQty) : (Number(f.base) > 0 ? Number(f.base) : 1));
+// Paso del stepper de un extra: 1 para unid/cda/sobre, 10 para g/ml.
+export const extraStep = (f) => (f.unit === 'g' || f.unit === 'ml' ? 10 : 1);
+function migrateMealsBase(meals) {
   if (!Array.isArray(meals)) return defaultMeals();
   if (meals.every((m) => m && Array.isArray(m.recipes))) return meals;
   const tpl = new Map(defaultMeals().map((m) => [m.id, m]));

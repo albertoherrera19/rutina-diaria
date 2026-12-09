@@ -90,8 +90,8 @@ export function defaultConfig() {
     gym: defaultGym(),
     habits: [
       // Mañana
-      h('hipopresivos', 'Hipopresivos (en ayunas)', 'manana', 'bolt'),
-      h('lavar-cara', 'Lavar cara (CeraVe)', 'manana', 'drop'),
+      h('hipopresivos', 'Hipopresivos (en ayunas)', 'manana', 'bolt', { fasting: true }),
+      h('lavar-cara', 'Lavar cara (CeraVe) mañana', 'manana', 'drop'),
       h('hielo-cara', 'Hielo en la cara', 'manana', 'snow'),
       h('preparar-comidas', 'Preparar comidas del día', 'manana', 'utensils'),
       h('bloqueador', 'Bloqueador solar', 'manana', 'sun', { optional: true, archived: true }),
@@ -101,6 +101,7 @@ export function defaultConfig() {
       h('pasos', '8.000 pasos', 'tarde', 'walk'),
       h('limpiar-cuarto', 'Limpiar/ordenar cuarto', 'tarde', 'home', { freq: { type: 'perWeek', n: 1 } }),
       // Noche
+      h('lavar-cara-noche', 'Lavar cara (CeraVe) noche', 'noche', 'drop'),
       h('retinol', 'Retinol', 'noche', 'moon', { freq: { type: 'weekdays', days: [1, 3, 5] } }),
       h('aquaphor', 'Aquaphor en labios', 'noche', 'lips'),
       h('vaselina-cejas', 'Vaselina en cejas', 'noche', 'sparkles'),
@@ -119,6 +120,9 @@ export function defaultConfig() {
     waterGoalMl: 3000,
     waterMaxPerHourMl: 500,
     waterSchedule: { start: '08:00', end: '22:00', intervalMin: 150, doseMl: 500 },
+    showMelatonin: true,
+    ui: { folded: [] },
+    mig: { lote2: true },
     sleep: { wakeFrom: '08:00', wakeTo: '09:00', bedFrom: '22:30', bedTo: '00:00' },
     melatonin: { maxConsecutive: 2 },
     tasks: defaultTasks(),

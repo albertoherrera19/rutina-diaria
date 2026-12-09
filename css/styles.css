@@ -461,3 +461,38 @@ a { color: var(--accent); text-underline-offset: 3px; }
 .crow .dfld .inp { width: 112px; flex: none; }
 .crow .icobtn { width: 40px; height: 44px; background: transparent; border: 0; flex: none; }
 .lnk { color: var(--accent); font: inherit; font-weight: 650; min-height: 32px; text-decoration: underline; }
+
+/* Lote 2: plegables, deslizar para quitar, voz, sueño + melatonina */
+.fold-h { width: 100%; min-height: 44px; display: flex; align-items: center; gap: 8px; text-align: left; color: inherit; font: inherit; border-radius: var(--radius-s); }
+.fold-t { display: flex; align-items: center; gap: 8px; min-width: 0; font-weight: 700; flex: 0 1 auto; }
+.fold-t .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--c, var(--accent)); flex: none; }
+.fold-s { flex: 1; min-width: 0; text-align: right; font-size: 13px; font-weight: 600; color: var(--text-2); font-stretch: 100%; text-transform: none; letter-spacing: 0; }
+.fold-h > svg { flex: none; color: var(--text-3); }
+.fold-b { padding-top: 4px; }
+.sec > .fold > .fold-h { padding: 0 2px; font-size: 13px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-2); }
+.sec > .fold > .fold-b { padding-top: 6px; }
+.card .fold-t { font-size: 15px; }
+.kleft { margin: 10px 0 0; font-weight: 700; font-size: 14px; color: var(--text); }
+.fq { margin-top: 12px; font-size: 13px; font-weight: 600; color: var(--text-2); }
+.fq + .faces { margin-top: 6px; }
+.mel { margin-top: 14px; padding-top: 4px; border-top: 1px solid var(--line); }
+.mel .seg { margin-top: 6px; }
+.mel .lnk { display: block; margin-top: 6px; font-size: 13px; }
+.vbox { margin-bottom: 0; }
+.vbox .dfld .inp { flex: 1; }
+.vbox .icobtn { background: var(--card-2); }
+.toast.tact { display: flex; align-items: center; gap: 12px; padding-right: 8px; border-radius: 14px; }
+.toast.tact button { min-height: 36px; padding: 0 12px; border-radius: 10px; background: var(--bg); color: var(--text); font-weight: 700; font-size: 13px; }
+.xn { display: block; }
+.xn small { display: block; color: var(--text-3); font-size: 12px; }
+.xrow > .xstep { display: flex; align-items: center; gap: 2px; color: var(--text); font-size: 13.5px; white-space: nowrap; }
+.xrow > .xstep b { min-width: 52px; text-align: center; font-weight: 700; }
+.xstep .cbtn { width: 40px; height: 40px; }
+.chip.stp { flex: none; margin: 0; min-width: 96px; }
+.swp { position: relative; overflow: hidden; border-radius: var(--radius); -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.swp-in { position: relative; z-index: 1; touch-action: pan-y; transition: transform 0.18s var(--ease); }
+.swp.open .swp-in { transform: translateX(-90px); }
+.swp-del { position: absolute; z-index: 0; top: 0; bottom: 0; right: 0; width: 90px; display: grid; place-items: center; background: var(--bad); color: #fff; font-weight: 800; font-size: 14px; border-radius: 0 var(--radius) var(--radius) 0; }
+.item.blocked { background: var(--bg); border-style: dashed; opacity: 0.6; }
+.item.blocked .item-name { color: var(--text-3); }
+.item.blocked .item-sub { color: var(--warn); }
