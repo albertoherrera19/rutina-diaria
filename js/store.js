@@ -86,6 +86,14 @@ function normalize(s) {
     military: { ...dg.military, ...(ug.military || {}) },
     optional: { ...dg.optional, ...(ug.optional || {}) },
   };
+  // lote 4: ejercicio unilateral ('no' | 'si' | 'opcional'); laterales en polea y bayesian pasan a 'opcional' si no tenían valor
+  out.config.gym.uniHint = (out.config.gym.uniHint && typeof out.config.gym.uniHint === 'object') ? out.config.gym.uniHint : {};
+  out.config.gym.exercises = out.config.gym.exercises.map((e) => {
+    if (!e || ['no', 'si', 'opcional'].includes(e.uni)) return e;
+    const nm = String(e.name || '').toLowerCase();
+    const opt = (/lateral/.test(nm) && /polea/.test(nm)) || /bayesian/.test(nm);
+    return { ...e, uni: opt ? 'opcional' : 'no' };
+  });
   // tareas y compras: datos viejos sin estos campos se llenan con los valores por defecto
   if (!Array.isArray(out.config.tasks)) out.config.tasks = def.tasks;
   const us = (out.config.shopping && typeof out.config.shopping === 'object') ? out.config.shopping : {};

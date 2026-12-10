@@ -19,7 +19,8 @@ export function approx(w, from, to) { return `~${fmtW(convertW(w, from, to))} ${
 
 // ---------- sesiones ----------
 const isNum = (v) => v != null && v !== '' && isFinite(Number(v));
-export const workRows = (rows) => (Array.isArray(rows) ? rows : []).filter((r) => r && !r.warm && isNum(r.reps) && Number(r.reps) > 0);
+const pos = (v) => isNum(v) && Number(v) > 0;
+export const workRows = (rows) => (Array.isArray(rows) ? rows : []).filter((r) => r && !r.warm && (pos(r.reps) || pos(r.reps2)));
 export function hasAnySets(g) {
   if (!g || !g.sets) return false;
   return Object.values(g.sets).some((rows) => workRows(rows).length > 0);
@@ -222,7 +223,9 @@ export function initialRows(env, k, ex, target, active) {
   const n = Math.max(1, target || ex.sets || 1);
   for (let i = 0; i < n; i++) {
     const src = last ? (last.rows[i] || last.rows[last.rows.length - 1]) : null;
-    rows.push({ w: src && isNum(src.w) ? Number(src.w) : null, unit, reps: null, warm: false, straps: src ? !!src.straps : !!ex.straps });
+    const row = { w: src && isNum(src.w) ? Number(src.w) : null, unit, reps: null, warm: false, straps: src ? !!src.straps : !!ex.straps };
+    if (src && isNum(src.w2)) row.w2 = Number(src.w2);
+    rows.push(row);
   }
   return rows;
 }
@@ -230,11 +233,11 @@ export function initialRows(env, k, ex, target, active) {
 export function setHints(env, ex, rows, last, day) {
   const out = [];
   const work = workRows(rows);
-  const maxReps = work.reduce((m, r) => Math.max(m, Number(r.reps)), 0);
+  const maxReps = work.reduce((m, r) => Math.max(m, Number(r.reps) || 0, Number(r.reps2) || 0), 0);
   if (maxReps >= ex.repMax + 4) out.push({ kind: 'bad', text: `${maxReps} reps: ¡sube el peso ya!` });
   else if (maxReps > ex.repMax) out.push({ kind: 'warn', text: `${maxReps} reps: sube el peso.` });
   if (last) {
-    const low = work.some((r) => Number(r.reps) < ex.repMin && last.rows.some((l) => (l.unit || 'kg') === (r.unit || 'kg') && isNum(l.w) && isNum(r.w) && Number(l.w) === Number(r.w)));
+    const low = work.some((r) => ((pos(r.reps) && Number(r.reps) < ex.repMin) || (pos(r.reps2) && Number(r.reps2) < ex.repMin)) && last.rows.some((l) => (l.unit || 'kg') === (r.unit || 'kg') && isNum(l.w) && isNum(r.w) && Number(l.w) === Number(r.w)));
     if (low) {
       let sleep = '';
       const s = day && day.sleep;
@@ -313,4 +316,56 @@ export function weekSummary(env, k) {
   if (mil < needMil) missing.push(`Militar (${mil}/${needMil})`);
   for (const f of Object.keys(extra)) { const [mn] = rangeOf(((env.gym.optional || {})[f] || {}).perWeek); if (extra[f] < mn) missing.push(`${EXTRA_NAME[f]} (${extra[f]}/${mn})`); }
   return { upper, lower, upperPlan: pc.upper, lowerPlan: pc.lower, muscles, missing, skipped, military: mil, extra };
+}
+
+// ---------- unilateral (Izq / Der) ----------
+// Fila unilateral: w/reps = izquierdo, w2/reps2 = derecho. Si w2 no se tocó, el derecho usa el mismo peso (w).
+export const UNI_OPTS = ['no', 'si', 'opcional'];
+export const uniOf = (ex) => (UNI_OPTS.includes(ex && ex.uni) ? ex.uni : 'no');
+export const isUni = (ex, g) => { const u = uniOf(ex); return u === 'si' || (u === 'opcional' && !!(g && g.uni && g.uni[ex.id])); };
+export const weightR = (r) => (isNum(r.w2) ? Number(r.w2) : (isNum(r.w) ? Number(r.w) : null));
+export const weightL = (r) => (isNum(r.w) ? Number(r.w) : null);
+export const uniHintText = (side, n) => `Tu brazo ${side === 'izq' ? 'izq.' : 'der.'} va más débil: descansa 15–30 s más entre brazos, en la próxima serie empieza con el ${side === 'izq' ? 'izq.' : 'der.'} y con el ${side === 'izq' ? 'der.' : 'izq.'} haz solo hasta ${n} repes.`;
+// Última serie con ambos lados: mismo peso y un lado hace menos (dif >= 2, o >= 1 si el lado débil hace <= 8).
+// -> null | { side: 'izq'|'der', n, last (era la última serie del objetivo), text }
+export function pairHint(rows, target) {
+  const work = (Array.isArray(rows) ? rows : []).filter((r) => r && !r.warm);
+  let idx = -1;
+  for (let i = work.length - 1; i >= 0; i--) if (pos(work[i].reps) && pos(work[i].reps2)) { idx = i; break; }
+  if (idx < 0) return null;
+  const r = work[idx];
+  if (weightL(r) !== weightR(r)) return null;
+  const a = Number(r.reps), b = Number(r.reps2), lo = Math.min(a, b), diff = Math.abs(a - b);
+  if (diff < (lo <= 8 ? 1 : 2)) return null;
+  const side = a < b ? 'izq' : 'der';
+  return { side, n: lo, last: idx + 1 >= (Number(target) || 1), text: uniHintText(side, lo) };
+}
+
+// ---------- orden ----------
+// Mueve el ejercicio id una posición (dir -1/+1) entre los que cumplen pred (sin tocar al resto). Devuelve true si se movió.
+export function moveExercise(exs, id, dir, pred) {
+  const i = exs.findIndex((e) => e.id === id); if (i < 0) return false;
+  let j = i + dir; while (j >= 0 && j < exs.length && !pred(exs[j])) j += dir;
+  if (j < 0 || j >= exs.length) return false;
+  [exs[i], exs[j]] = [exs[j], exs[i]]; return true;
+}
+// Arrastre: pone id en el lugar de targetId.
+export function reorderExercise(exs, id, targetId) {
+  if (id === targetId) return false;
+  const i = exs.findIndex((e) => e.id === id); if (i < 0) return false;
+  const [it] = exs.splice(i, 1), j = exs.findIndex((e) => e.id === targetId);
+  if (j < 0) { exs.splice(i, 0, it); return false; }
+  exs.splice(i <= j ? j + 1 : j, 0, it); return true;
+}
+// Orden de los grupos musculares del día: los de `order` primero (en ese orden), el resto en su orden original.
+export function orderGroups(names, order) {
+  const ord = Array.isArray(order) ? order : [];
+  const first = ord.filter((n) => names.includes(n)), rest = names.filter((n) => !first.includes(n));
+  return [...first, ...rest];
+}
+// Mueve el grupo name una posición dentro de names (ya ordenados); devuelve el nuevo orden completo.
+export function moveGroup(names, name, dir) {
+  const a = names.slice(), i = a.indexOf(name), j = i + dir;
+  if (i < 0 || j < 0 || j >= a.length) return a;
+  [a[i], a[j]] = [a[j], a[i]]; return a;
 }

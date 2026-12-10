@@ -24,7 +24,7 @@ export function firstMatchingDay(from, days) {
   return from;
 }
 // Enlace para crear el evento en Google Calendar. Sin hora = evento de día completo.
-export function gcalUrl({ title, details = '', date, time = '', durMin = 15, rrule = '' }) {
+export function gcalUrl({ title, details = '', date, time = '', durMin = 15, rrule = '', endDate = '' }) {
   const q = [['action', 'TEMPLATE'], ['text', title || 'Recordatorio']];
   if (details) q.push(['details', details]);
   let dates;
@@ -35,7 +35,7 @@ export function gcalUrl({ title, details = '', date, time = '', durMin = 15, rru
     const f = (d) => `${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}T${p2(d.getHours())}${p2(d.getMinutes())}00`;
     dates = `${f(s)}/${f(e)}`;
     q.push(['ctz', 'America/Lima']);
-  } else dates = `${ymd(date)}/${ymd(addDays(date, 1))}`;
+  } else dates = `${ymd(date)}/${ymd(addDays(endDate && endDate > date ? endDate : date, 1))}`; // endDate inclusivo (rango de días)
   let url = 'https://calendar.google.com/calendar/render?' + q.map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&').replace('America%2FLima', 'America/Lima') + `&dates=${dates}`;
   if (rrule) url += `&recur=RRULE:${encodeURIComponent(rrule)}`;
   return url;
@@ -92,3 +92,44 @@ export const money = (n) => 'S/ ' + (Number(n) || 0).toLocaleString('es-PE', { m
 export function parseMoney(s) { const v = Number(String(s ?? '').trim().replace(/^S\/\s*/i, '').replace(',', '.')); return isFinite(v) && v > 0 ? Math.round(v * 100) / 100 : 0; }
 export const isHttp = (u) => /^https?:\/\//i.test(String(u || '').trim());
 export { weekStart };
+
+// ---------- Compras: nota y fecha / rango para comprar ----------
+const KEY_RE = /^\d{4}-\d{2}-\d{2}$/;
+export const cleanKey = (v) => (KEY_RE.test(String(v || '')) ? String(v) : '');
+// { from, to } válidos y en orden (si vienen al revés se intercambian).
+export function normRange(from, to) {
+  let f = cleanKey(from), t = cleanKey(to);
+  if (f && t && f > t) [f, t] = [t, f];
+  return { from: f, to: t };
+}
+// 'none' sin fechas o ya comprado · 'before' aún no empieza · 'in' dentro del rango (o sin fin) · 'over' pasó `to` sin comprar
+export function shopWindow(it, today) {
+  if (!it || it.bought) return 'none';
+  const { from, to } = normRange(it.from, it.to);
+  if (!from && !to) return 'none';
+  if (to && today > to) return 'over';
+  if (from && today < from) return 'before';
+  return 'in';
+}
+// Cuántos productos pendientes toca comprar ya (en rango) y cuántos se pasaron de fecha.
+export function shopCounts(items, today) {
+  let inRange = 0, over = 0;
+  for (const it of items || []) { const w = shopWindow(it, today); if (w === 'in') inRange++; else if (w === 'over') over++; }
+  return { inRange, over };
+}
+const MES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+export const fmtKey = (k) => { const [, m, d] = String(k).split('-').map(Number); return `${d} ${MES[m - 1]}`; };
+export function shopDateText(it) {
+  const { from, to } = normRange(it.from, it.to);
+  if (from && to) return from === to ? `Comprar el ${fmtKey(from)}` : `Comprar del ${fmtKey(from)} al ${fmtKey(to)}`;
+  if (from) return `Comprar desde el ${fmtKey(from)}`;
+  if (to) return `Comprar hasta el ${fmtKey(to)}`;
+  return '';
+}
+// Enlace de Google Calendar del producto: evento de día completo (o del rango).
+export function shopGcalUrl(it, today) {
+  const { from, to } = normRange(it.from, it.to);
+  const details = [it.note, isHttp(it.link) ? it.link : ''].map((x) => String(x || '').trim()).filter(Boolean).join('\n');
+  const date = from || to || today;
+  return gcalUrl({ title: `Comprar: ${it.name || 'producto'}`, details, date, endDate: from && to ? to : '' });
+}

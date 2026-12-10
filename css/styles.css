@@ -530,3 +530,25 @@ input, textarea, [contenteditable], [contenteditable] * { -webkit-user-select: t
 .swp { touch-action: pan-y; }
 .mel-off { margin-top: 10px; font-size: 12px; color: var(--text-3); }
 .mel-off .lnk { font-size: 12px; min-height: 0; }
+
+/* Lote 4 */
+.wedit { width: 100%; border: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.wedit .wslot-s svg { vertical-align: -2px; }
+.wtrows { display: flex; flex-direction: column; gap: 6px; }
+.wtrow { display: flex; align-items: center; gap: 8px; }
+.wtrow b { min-width: 52px; font-size: 15px; }
+.wtrow .inp { flex: 1; min-width: 0; }
+
+.gset-p { display: flex; flex-direction: column; gap: 4px; padding: 6px; border-radius: var(--radius-s); background: var(--card-2); }
+.gset-p .gs-l { line-height: 1.25; }
+.gs-u2 { min-height: 44px; display: grid; place-items: center; font-weight: 800; font-size: 13px; color: var(--text-2); }
+.fold-mv { padding: 0 8px; display: grid; place-items: center; }
+.fold-mv[disabled] { opacity: 0.35; }
+.sheet { overscroll-behavior: contain; }
+.warn-t { color: var(--warn); font-weight: 700; }
+.li .nm small.shop-note { color: var(--text-2); font-style: italic; }
+.li.shop-over { box-shadow: inset 3px 0 0 var(--bad); }
+.li.shop-in { box-shadow: inset 3px 0 0 var(--warn); }
+.li .nm small svg { vertical-align: -2px; }
+.li .nm small.warn-t { color: var(--warn); font-weight: 700; }
+.li .nm small.bad-t { color: var(--bad); font-weight: 700; }

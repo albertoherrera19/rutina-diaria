@@ -2,7 +2,7 @@
 export const THEMES = [
   { id: 'cyan', name: 'Cyan', accent: '#19c3e6', accent2: '#3d7bff' },
   { id: 'azul-claro', name: 'Azul claro', accent: '#5aa9ff', accent2: '#3d7bff' },
-  { id: 'azul-oscuro', name: 'Azul oscuro', accent: '#2f55c9', accent2: '#4f7bff' },
+  { id: 'azul-oscuro', name: 'Azul oscuro', accent: '#5078f0', accent2: '#4f7bff' },
   { id: 'azul-neon', name: 'Azul neón', accent: '#2979ff', accent2: '#00e5ff' },
   { id: 'celeste', name: 'Celeste', accent: '#9ee0ff', accent2: '#5fb8ff' },
   { id: 'verde-vivo', name: 'Verde vivo', accent: '#2fd36b', accent2: '#00b894' },

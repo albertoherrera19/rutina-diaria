@@ -83,7 +83,7 @@ export function addTime(times, hm, gap) {
 //  -> [{ min, ml, state: 'done'|'now'|'late'|'pend' }]
 export function planManual(p) {
   const gap = minGap(p.dose, p.mx), dose = Number(p.dose) || 500;
-  const slots = sortTimes(p.times).map((t) => ({ min: toMin(t), ml: dose, state: 'pend' }));
+  const slots = sortTimes(p.times).map((t) => ({ min: toMin(t), ml: mlOf(p.mls, t, dose), state: 'pend' }));
   const used = new Set();
   for (const e of (p.entriesMin || []).slice().sort((a, b) => a - b)) {
     let best = -1, bd = Infinity;
@@ -98,3 +98,56 @@ export function planManual(p) {
   });
   return slots;
 }
+
+// ---------- ml por hora planeada (modo "Mis horas") ----------
+// mls = { 'HH:MM': ml }; las horas sin valor usan la dosis general.
+export const mlOf = (mls, t, dose) => { const v = Math.round(Number(mls && mls[fmt(toMin(t))])); return v > 0 ? v : (Number(dose) || 500); };
+// Valida horas con su ml: la separación tras cada toma depende de su ml. '' si está bien.
+export function validateSlots(times, mls, dose, mx) {
+  const t = sortTimes(times);
+  for (let i = 0; i < t.length; i++) {
+    const ml = mlOf(mls, t[i], dose);
+    if (ml > mx) return `A las ${t[i]} pusiste ${ml} ml: el máximo por hora es ${mx} ml.`;
+    if (i === 0) continue;
+    const gap = minGap(mlOf(mls, t[i - 1], dose), mx), a = toMin(t[i - 1]), b = toMin(t[i]);
+    if (b - a < gap) return `Entre ${t[i - 1]} y ${t[i]} hay menos de ${gap} min. Después de las ${t[i - 1]} puedes tomar desde las ${fmt(a + gap)}.`;
+  }
+  return '';
+}
+
+// ---------- tomas reales: hora pasada, edición, comparación con lo planeado ----------
+export const MAX_FUTURE_MIN = 5;
+// ISO (instante) de la hora local 'HH:MM' del día local k ('AAAA-MM-DD').
+export function isoAt(k, hm) {
+  const [y, mo, d] = String(k).split('-').map(Number), m = toMin(hm);
+  return new Date(y, mo - 1, d, Math.floor(m / 60), m % 60, 0, 0).toISOString();
+}
+export const minOfIso = (t) => { const d = new Date(t); return d.getHours() * 60 + d.getMinutes(); };
+// Valida hora de una toma real: '' si está bien. Hoy: hasta ahora + 5 min. Otro día pasado: cualquier hora. Día futuro: no.
+export function checkEntryTime(k, hm, todayKey, nowMin) {
+  const m = toMin(hm);
+  if (m == null || m > 1439) return 'Pon una hora válida.';
+  if (k > todayKey) return 'No se puede registrar agua en un día que aún no llega.';
+  if (k === todayKey && m > nowMin + MAX_FUTURE_MIN) return `Esa hora aún no llega (ahora son las ${fmt(nowMin)}). Puedes poner hasta las ${fmt(nowMin + MAX_FUTURE_MIN)}.`;
+  return '';
+}
+export function checkEntryMl(ml) {
+  const n = Math.round(Number(ml));
+  if (!(n >= 1) || n > 3000) return 'Pon una cantidad entre 1 y 3000 ml.';
+  return '';
+}
+// Tomas ordenadas por hora conservando su índice original: [{ i, t, ml, min }]
+export function entryList(entries) {
+  return (entries || []).map((e, i) => ({ i, t: e.t, ml: Number(e.ml) || 0, min: minOfIso(e.t) })).sort((a, b) => new Date(a.t) - new Date(b.t) || a.i - b.i);
+}
+// ml planeados para una toma real a esa hora: en "Mis horas", la hora planeada más cercana (≤ separación); si no, la dosis.
+export function plannedFor(entryMin, p) {
+  const dose = Number(p.dose) || 500;
+  if (p.mode !== 'manual') return dose;
+  const gap = minGap(dose, p.mx);
+  let best = null, bd = Infinity;
+  for (const t of sortTimes(p.times)) { const d = Math.abs(toMin(t) - entryMin); if (d <= gap && d < bd) { best = t; bd = d; } }
+  return best ? mlOf(p.mls, best, dose) : dose;
+}
+// '' | 'menos de lo planeado' | 'más de lo planeado'
+export const doseNote = (ml, planned) => (ml < planned ? 'menos de lo planeado' : ml > planned ? 'más de lo planeado' : '');

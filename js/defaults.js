@@ -119,7 +119,7 @@ export function defaultConfig() {
     caffeine: defaultCaffeine(),
     waterGoalMl: 3300,
     waterMaxPerHourMl: 500,
-    waterSchedule: { mode: 'auto', doseMl: 500, stopBeforeBedMin: 180, times: [] },
+    waterSchedule: { mode: 'auto', doseMl: 500, stopBeforeBedMin: 180, times: [], mls: {} },
     showMelatonin: true,
     ui: { folded: [] },
     mig: { lote2: true, loteB: true },
