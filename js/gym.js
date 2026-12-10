@@ -221,13 +221,27 @@ export function initialRows(env, k, ex, target, active) {
   const rows = [];
   if (ex.warmup) rows.push({ w: last && last.warm[0] && isNum(last.warm[0].w) ? Number(last.warm[0].w) : null, unit, reps: null, warm: true, straps: false });
   const n = Math.max(1, target || ex.sets || 1);
+  // straps: 1.ª serie = última serie de la sesión anterior (o ex.straps sin historial); las demás, igual que la anterior de hoy
+  const lastWork = last ? last.rows[last.rows.length - 1] : null;
+  let strapsPrev = lastWork && typeof lastWork.straps === 'boolean' ? lastWork.straps : !!ex.straps;
   for (let i = 0; i < n; i++) {
     const src = last ? (last.rows[i] || last.rows[last.rows.length - 1]) : null;
-    const row = { w: src && isNum(src.w) ? Number(src.w) : null, unit, reps: null, warm: false, straps: src ? !!src.straps : !!ex.straps };
+    const row = { w: src && isNum(src.w) ? Number(src.w) : null, unit, reps: null, warm: false, straps: strapsPrev };
     if (src && isNum(src.w2)) row.w2 = Number(src.w2);
     rows.push(row);
   }
   return rows;
+}
+// Nota si hoy cambió el uso de straps frente a la referencia y hay diferencia de repes.
+export function strapsNote(rows, last) {
+  if (!last) return null;
+  const work = workRows(rows);
+  for (let i = 0; i < work.length; i++) {
+    const r = work[i], l = last.rows[i] || last.rows[last.rows.length - 1];
+    if (!l || !pos(r.reps) || !pos(l.reps) || !!r.straps === !!l.straps || Number(r.reps) === Number(l.reps)) continue;
+    return !r.straps ? 'Hoy sin straps: es normal hacer 1–2 repes menos.' : 'Hoy con straps: es normal hacer 1–2 repes más.';
+  }
+  return null;
 }
 // Avisos de reps y rendimiento. rows = filas de hoy, last = lastSets(). day = día actual (para el sueño).
 export function setHints(env, ex, rows, last, day) {
@@ -237,7 +251,7 @@ export function setHints(env, ex, rows, last, day) {
   if (maxReps >= ex.repMax + 4) out.push({ kind: 'bad', text: `${maxReps} reps: ¡sube el peso ya!` });
   else if (maxReps > ex.repMax) out.push({ kind: 'warn', text: `${maxReps} reps: sube el peso.` });
   if (last) {
-    const low = work.some((r) => ((pos(r.reps) && Number(r.reps) < ex.repMin) || (pos(r.reps2) && Number(r.reps2) < ex.repMin)) && last.rows.some((l) => (l.unit || 'kg') === (r.unit || 'kg') && isNum(l.w) && isNum(r.w) && Number(l.w) === Number(r.w)));
+    const low = work.some((r) => ((pos(r.reps) && Number(r.reps) < ex.repMin) || (pos(r.reps2) && Number(r.reps2) < ex.repMin)) && last.rows.some((l) => !!l.straps === !!r.straps && (l.unit || 'kg') === (r.unit || 'kg') && isNum(l.w) && isNum(r.w) && Number(l.w) === Number(r.w)));
     if (low) {
       let sleep = '';
       const s = day && day.sleep;

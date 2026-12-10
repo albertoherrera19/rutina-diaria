@@ -8,6 +8,7 @@ import * as SP from './supps.js';
 import * as V from './voice.js';
 import * as W from './water.js';
 import * as TH from './theme.js';
+import * as SLP from './sleep.js';
 
 // ---------- iconos SVG inline ----------
 const P = {
@@ -216,17 +217,66 @@ function secMove(id, dir) {
   if (ui.orderSheet != null) setSheet(orderSheetHtml(ui.orderSheet));
 }
 
-function sleepSection(k, day, cfg) {
-  const sl = day.sleep || {}; const mins = S.sleepMinutes(sl.bed, sl.wake);
-  const cycles = mins ? (mins / 90) : null;
+// Bloque "Anoche": lo que se guardó en este día (la noche se guarda el día en que despiertas).
+function sleepLastNight(k, sl, isToday) {
+  const SL = SLP, dk = (f) => 'sleep|' + k + '|' + f;
+  const hasAll = sl.bed && sl.wake;
+  const lat = SL.latency(sl.lay, sl.bed), mins = SL.sleepMinutes(sl.bed, sl.wake);
+  if (hasAll) {
+    const parts = [];
+    if (sl.lay) parts.push(`Te acostaste <b>${esc(sl.lay)}</b>`);
+    parts.push(`dormiste ~<b>${esc(sl.bed)}</b>${lat != null ? ` (tardaste ${lat} min)` : ''}`);
+    parts.push(`despertaste <b>${esc(sl.wake)}</b>`);
+    parts.push(`<b>${S.fmtDur(mins)}</b> de sueño`);
+    const txt = parts.join(' · ').replace(/^dormiste/, 'Dormiste');
+    return `<div class="fq" style="margin-top:0">Anoche</div><div class="small" data-sl="sum">${txt}</div><div class="btns"><button class="btn" data-a="sl-edit" data-k="${esc(k)}">Editar</button></div>`;
+  }
+  const bits = [];
+  if (sl.lay) bits.push(`Te acostaste <b>${esc(sl.lay)}</b>`);
+  if (sl.bed) bits.push(`dormiste ~<b>${esc(sl.bed)}</b>${lat != null ? ` (tardaste ${lat} min)` : ''}`);
+  if (sl.wake) bits.push(`despertaste <b>${esc(sl.wake)}</b>`);
+  if (!bits.length) {
+    return `<div class="fq" style="margin-top:0">Anoche</div><div class="time-grid">${dfield('Me acosté', 'time', dk('lay'), sl.lay)}${dfield('Me dormí', 'time', dk('bed'), sl.bed)}</div><div class="time-grid" style="margin-top:8px">${dfield('Desperté', 'time', dk('wake'), sl.wake)}</div>`;
+  }
+  let ask = '';
+  if (!sl.bed) {
+    if (sl.lay && ui.drafts[dk('bed')] === undefined) ui.drafts[dk('bed')] = sl.lay;
+    ask += `<div class="fq">¿A qué hora te dormiste más o menos?</div><div class="sl-adj"><button class="btn" data-a="sl-adj" data-dk="${esc(dk('bed'))}" data-d="-15">−15 min</button>${dfield('', 'time', dk('bed'), sl.bed)}<button class="btn" data-a="sl-adj" data-dk="${esc(dk('bed'))}" data-d="15">+15 min</button></div>`;
+  }
+  if (!sl.wake) {
+    if (isToday && ui.drafts[dk('wake')] === undefined) ui.drafts[dk('wake')] = S.fmtMin(SL.round5(S.nowMin()));
+    ask += `<div class="fq">¿A qué hora despertaste?</div>${dfield('', 'time', dk('wake'), sl.wake)}`;
+  }
+  return `<div class="fq" style="margin-top:0">Anoche</div><div class="small">${bits.join(' · ')}</div>${ask}`;
+}
+// Bloque "Esta noche": botón "Me estoy acostando" (guarda lay en el día en que terminará la noche).
+function sleepTonight(k, cfg, target) {
+  const nk = SLP.layDayKey(k, S.nowMin(), S.addDays);
+  const nsl = (S.getDay(nk).sleep) || {};
+  let body;
+  if (nk === k && nsl.lay) return ''; // ya contado en "Anoche" de hoy (después de medianoche)
+  if (nsl.lay) body = `<div class="small">Te acostaste a las <b>${esc(nsl.lay)}</b></div><div class="btns"><button class="btn" data-a="sl-edit" data-k="${esc(nk)}" data-only="lay">Editar</button><button class="btn" data-a="sl-undo" data-k="${esc(nk)}">Deshacer</button></div>`;
+  else body = `<div class="btns"><button class="btn pri" style="flex:1;min-height:52px" data-a="sl-lay">${ico('moon')}Me estoy acostando</button></div>`;
   let sug = '';
-  const wf = S.toMin(cfg.sleep.wakeFrom), wt = S.toMin(cfg.sleep.wakeTo);
-  let target = S.toMin(sl.wake);
-  if (target == null && wf != null && wt != null) target = Math.round((wf + (wt < wf ? wt + 1440 : wt)) / 2);
   if (target != null) {
     const opts = [6, 5].map((n) => `<b>${S.fmtMin(target - n * 90 - 15)}</b> (${n} ciclos, ${S.fmtDur(n * 90)})`);
     sug = `<div class="alert info" style="margin-top:12px">${ico('moon')}<div>Para despertar a las <b>${S.fmtMin(target)}</b>, acuéstate a las ${opts.join(' o a las ')}. Ya cuento 15 min para dormirte.</div></div>`;
   }
+  return `<div class="fq">Esta noche</div>${body}${sug}`;
+}
+function sleepEditSheet(k, only) {
+  const sl = S.getDay(k).sleep || {}, fld = (f, t) => `<label class="fld"><span>${t}</span><input class="inp" type="time" name="${f}" value="${esc(sl[f] || '')}"></label>`;
+  const fields = only === 'lay' ? fld('lay', 'Me acosté') : `${fld('lay', 'Me acosté')}${fld('bed', 'Me dormí (aprox.)')}${fld('wake', 'Desperté')}`;
+  openSheet(`<h2>Editar sueño</h2><form id="sleepForm" data-k="${esc(k)}"><div class="stack">${fields}</div><div class="btns"><button class="btn pri" type="submit" style="flex:1">${ico('check')}Guardar</button><button class="btn" type="button" data-a="close">Cancelar</button></div></form>`);
+}
+function sleepSection(k, day, cfg) {
+  const sl = day.sleep || {}; const mins = S.sleepMinutes(sl.bed, sl.wake);
+  const cycles = mins ? (mins / 90) : null;
+  const wf = S.toMin(cfg.sleep.wakeFrom), wt = S.toMin(cfg.sleep.wakeTo);
+  let target = null;
+  if (wf != null && wt != null) target = Math.round((wf + (wt < wf ? wt + 1440 : wt)) / 2);
+  const isToday = k === S.todayKey();
+  const last = sleepLastNight(k, sl, isToday), tonight = isToday ? sleepTonight(k, cfg, target) : '';
   const cafTot = SP.caffeineTotal(cfg, day), cafLate = SP.caffeineEntries(day).some((e) => SP.isLate(cfg, e));
   let cafAlert = '';
   if (cafTot > cfg.caffeine.limit) cafAlert += alertBox(`Hoy llevas <b>${fmtN(cafTot)} mg</b> de cafeína (tu límite es ${fmtN(cfg.caffeine.limit)}). Puede quitarte el sueño esta noche.`, 'bad');
@@ -234,7 +284,7 @@ function sleepSection(k, day, cfg) {
   const mel = cfg.showMelatonin !== false ? melatoninRow(k, day, cfg) : '<div class="mel-off">Melatonina oculta · <button class="lnk" data-a="mel-show">Mostrar</button></div>';
   const faces = [1, 2, 3, 4, 5].map((n) => `<button class="face ${sl.quality === n ? 'on' : ''}" data-a="quality" data-v="${n}" aria-label="Calidad ${n} de 5">${ico('f' + n)}</button>`).join('');
   const stats = mins ? `<div class="stats"><div class="stat"><b>${S.fmtDur(mins)}</b><span>dormidas</span></div><div class="stat"><b>${cycles.toFixed(1).replace('.0', '')}</b><span>ciclos de 90 min</span></div></div>` : '';
-  return sec('sueno', 'Sueño', 'var(--noche)', mins ? S.fmtDur(mins) : '', `${cafAlert ? `<div class="stack" style="margin-bottom:8px">${cafAlert}</div>` : ''}<div class="card"><div class="time-grid">${dfield('Me dormí', 'time', 'sleep|' + k + '|bed', sl.bed)}${dfield('Desperté', 'time', 'sleep|' + k + '|wake', sl.wake)}</div><div class="fq">¿Cómo te levantaste?</div><div class="faces" role="group" aria-label="¿Cómo te levantaste?">${faces}</div>${mel}${stats}${sug}</div>`);
+  return sec('sueno', 'Sueño', 'var(--noche)', mins ? S.fmtDur(mins) : '', `${cafAlert ? `<div class="stack" style="margin-bottom:8px">${cafAlert}</div>` : ''}<div class="card">${last}<div class="fq">¿Cómo te levantaste?</div><div class="faces" role="group" aria-label="¿Cómo te levantaste?">${faces}</div>${mel}${stats}${tonight}</div>`);
 }
 
 function melatoninRow(k, day, cfg) {
@@ -630,11 +680,13 @@ function gymLiveInner(exId) {
   if (last) {
     const lu = last.unit || 'kg', cur = (rows.find((r) => !r.warm) || {}).unit || lu;
     const fw = (w) => G.fmtW(w) || '—';
-    const sets = last.rows.map((r) => (r.reps2 != null && r.reps2 !== '' ? `Izq ${fw(r.w)} × ${r.reps ?? '—'} / Der ${fw(G.weightR(r))} × ${r.reps2}` : `${fw(r.w)} ${r.unit || 'kg'} × ${r.reps}`)).join(' · ');
+    const sb = (r) => (r.straps ? ' <small class="sbadge" title="Con straps">S</small>' : '');
+    const sets = last.rows.map((r) => (r.reps2 != null && r.reps2 !== '' ? `${esc(`Izq ${fw(r.w)} × ${r.reps ?? '—'} / Der ${fw(G.weightR(r))} × ${r.reps2}`)}${sb(r)}` : `${esc(`${fw(r.w)} ${r.unit || 'kg'} × ${r.reps}`)}${sb(r)}`)).join(' · ');
     const conv = lu !== cur && last.rows[0] && last.rows[0].w != null ? ` Hoy en ${cur}: <b>${G.approx(last.rows[0].w, lu, cur)}</b>.` : '';
-    lastTxt = `<div class="alert info">${ico('info')}<div><b>Vez pasada (${relDay(last.k)}):</b> ${esc(sets)}${conv}</div></div>`;
+    lastTxt = `<div class="alert info">${ico('info')}<div><b>Vez pasada (${relDay(last.k)}):</b> ${sets}${conv}</div></div>`;
   } else lastTxt = `<div class="alert info">${ico('info')}<div>Sin registro previo de este ejercicio.</div></div>`;
-  let hints = G.setHints(env, ex, rows, last, day).map((h) => alertBox(esc(h.text), h.kind === 'bad' ? 'bad' : '')).join('');
+  const sn = G.strapsNote(rows, last);
+  let hints = (sn ? alertBox(esc(sn), '', 'info') : '') + G.setHints(env, ex, rows, last, day).map((h) => alertBox(esc(h.text), h.kind === 'bad' ? 'bad' : '')).join('');
   if (G.isUni(ex, g)) {
     const ph = G.pairHint(rows, ((G.dayPlan(env, k).items.find((i) => i.ex.id === exId)) || { target: ex.sets }).target);
     const saved = ((S.getConfig().gym.uniHint || {})[exId]);
@@ -650,22 +702,22 @@ function gymExHtml(exId) {
   const uni = G.isUni(ex, g);
   const rowsHtml = rows.map((r, i) => {
     const lbl = r.warm ? 'Calent.' : `Serie ${++n}`;
+    const stOn = !!r.straps, stBtn = r.warm ? '' : `<button class="gs-st ${stOn ? 'on' : ''}" type="button" data-a="gset-strap" data-i="${i}" aria-pressed="${stOn}" aria-label="${stOn ? 'Con straps' : 'Sin straps'}">${stOn ? 'Straps' : 'Sin straps'}</button>`;
     const unitBtn = `<button class="gs-u" data-a="gset-unit" ${active.kgOnly ? 'disabled' : ''} aria-label="Cambiar unidad">${esc(r.unit || 'kg')}</button>`;
     if (uni && !r.warm) {
       const wr = G.weightR(r);
-      return `<div class="gset-p"><div class="gset"><span class="gs-l">${lbl}<br>Izq</span><input class="inp" type="text" inputmode="decimal" autocomplete="off" data-c="gset" data-f="w" data-i="${i}" value="${esc(G.fmtW(r.w))}" placeholder="Peso" aria-label="Peso izquierdo ${lbl}">${unitBtn}<input class="inp" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" data-c="gset" data-f="reps" data-i="${i}" value="${esc(r.reps == null ? '' : r.reps)}" placeholder="Reps" aria-label="Reps izquierdo ${lbl}"><button class="icobtn" data-a="gset-del" data-i="${i}" aria-label="Quitar fila">${ico('minus')}</button></div><div class="gset"><span class="gs-l">Der</span><input class="inp" type="text" inputmode="decimal" autocomplete="off" data-c="gset" data-f="w2" data-i="${i}" value="${esc(G.fmtW(wr))}" placeholder="Peso" aria-label="Peso derecho ${lbl}"><span class="gs-u gs-u2">${esc(r.unit || 'kg')}</span><input class="inp" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" data-c="gset" data-f="reps2" data-i="${i}" value="${esc(r.reps2 == null ? '' : r.reps2)}" placeholder="Reps" aria-label="Reps derecho ${lbl}"><span></span></div></div>`;
+      return `<div class="gset-p"><div class="gset"><span class="gs-l">${lbl}<br>Izq${stBtn}</span><input class="inp" type="text" inputmode="decimal" autocomplete="off" data-c="gset" data-f="w" data-i="${i}" value="${esc(G.fmtW(r.w))}" placeholder="Peso" aria-label="Peso izquierdo ${lbl}">${unitBtn}<input class="inp" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" data-c="gset" data-f="reps" data-i="${i}" value="${esc(r.reps == null ? '' : r.reps)}" placeholder="Reps" aria-label="Reps izquierdo ${lbl}"><button class="icobtn" data-a="gset-del" data-i="${i}" aria-label="Quitar fila">${ico('minus')}</button></div><div class="gset"><span class="gs-l">Der</span><input class="inp" type="text" inputmode="decimal" autocomplete="off" data-c="gset" data-f="w2" data-i="${i}" value="${esc(G.fmtW(wr))}" placeholder="Peso" aria-label="Peso derecho ${lbl}"><span class="gs-u gs-u2">${esc(r.unit || 'kg')}</span><input class="inp" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" data-c="gset" data-f="reps2" data-i="${i}" value="${esc(r.reps2 == null ? '' : r.reps2)}" placeholder="Reps" aria-label="Reps derecho ${lbl}"><span></span></div></div>`;
     }
-    return `<div class="gset ${r.warm ? 'warm' : ''}"><span class="gs-l">${lbl}</span><input class="inp" type="text" inputmode="decimal" autocomplete="off" data-c="gset" data-f="w" data-i="${i}" value="${esc(G.fmtW(r.w))}" placeholder="Peso" aria-label="Peso ${lbl}">${unitBtn}<input class="inp" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" data-c="gset" data-f="reps" data-i="${i}" value="${esc(r.reps == null ? '' : r.reps)}" placeholder="Reps" aria-label="Reps ${lbl}"><button class="icobtn" data-a="gset-del" data-i="${i}" aria-label="Quitar fila">${ico('minus')}</button></div>`;
+    return `<div class="gset ${r.warm ? 'warm' : ''}"><span class="gs-l">${lbl}${stBtn}</span><input class="inp" type="text" inputmode="decimal" autocomplete="off" data-c="gset" data-f="w" data-i="${i}" value="${esc(G.fmtW(r.w))}" placeholder="Peso" aria-label="Peso ${lbl}">${unitBtn}<input class="inp" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" data-c="gset" data-f="reps" data-i="${i}" value="${esc(r.reps == null ? '' : r.reps)}" placeholder="Reps" aria-label="Reps ${lbl}"><button class="icobtn" data-a="gset-del" data-i="${i}" aria-label="Quitar fila">${ico('minus')}</button></div>`;
   }).join('');
   const uniTog = G.uniOf(ex) === 'opcional' ? `<button class="item gwarm ${uni ? 'done' : ''}" style="--c:var(--ok);margin-bottom:10px" data-a="gym-uni" data-id="${esc(ex.id)}" aria-pressed="${uni}"><span class="item-t"><span class="item-name">Unilateral hoy</span><span class="item-sub">Registra Izq y Der por separado</span></span>${chk(uni)}</button>` : '';
-  const work = rows.filter((r) => !r.warm), strapsOn = work.length > 0 && work.every((r) => r.straps);
   const curUnit = (rows[0] && rows[0].unit) || 'kg', warmed = !!(g && g.warm && g.warm[ex.id]);
   return `<h2>${esc(active.name)}</h2><p class="muted small" style="margin:-8px 0 4px">${esc(active.part)}${active.sub ? ' · sustituto de ' + esc(ex.name) : ''}</p><p class="small" style="margin-bottom:10px">Rango ${ex.repMin}–${ex.repMax} reps · Descanso ${esc(G.fmtRest(ex.rest))}${ex.warmup ? ' · con calentamiento' : ''}</p>
   <button class="item gwarm ${warmed ? 'done' : ''}" style="--c:var(--ok);margin-bottom:10px" data-a="gym-warm" data-id="${esc(ex.id)}" aria-pressed="${warmed}"><span class="item-t"><span class="item-name">¿Hiciste calentamiento?</span></span>${chk(warmed)}</button>
   ${uniTog}
   <div id="gymLive" class="stack">${gymLiveInner(exId)}</div>
   <div class="gsets">${rowsHtml}</div>
-  <div class="btns"><button class="btn" data-a="gset-add">${ico('plus')}Serie</button>${active.kgOnly ? '' : `<button class="btn" data-a="gset-unit">Cambiar a ${curUnit === 'kg' ? 'lb' : 'kg'}</button>`}${ex.straps ? `<button class="btn ${strapsOn ? 'pri' : ''}" data-a="gset-straps" aria-pressed="${strapsOn}">Straps</button>` : ''}<button class="btn" data-a="gym-switch">Switch</button></div>
+  <div class="btns"><button class="btn" data-a="gset-add">${ico('plus')}Serie</button>${active.kgOnly ? '' : `<button class="btn" data-a="gset-unit">Cambiar a ${curUnit === 'kg' ? 'lb' : 'kg'}</button>`}<button class="btn" data-a="gym-switch">Switch</button></div>
   <div class="btns"><button class="btn pri" style="flex:1" data-a="close">Listo</button></div>`;
 }
 function gymSwitchHtml(exId) {
@@ -1304,6 +1356,14 @@ function onClick(e) {
       break;
     }
     case 'fold': S.updateConfig((c) => { F.toggleFolded(c, id); }); break;
+    case 'sl-edit': sleepEditSheet(el.dataset.k, el.dataset.only); break;
+    case 'sl-lay': {
+      const nk = SLP.layDayKey(S.todayKey(), S.nowMin(), S.addDays), at = S.fmtMin(S.nowMin());
+      S.updateDay(nk, (d) => { d.sleep = d.sleep || {}; d.sleep.lay = at; });
+      break;
+    }
+    case 'sl-undo': S.updateDay(el.dataset.k, (d) => { if (d.sleep) { delete d.sleep.lay; if (!Object.keys(d.sleep).length) d.sleep = null; } }); break;
+    case 'sl-adj': { const dk = el.dataset.dk, cur = S.toMin(ui.drafts[dk] != null ? ui.drafts[dk] : ''); if (cur != null) { ui.drafts[dk] = S.fmtMin(cur + Number(el.dataset.d)); render(); } break; }
     case 'mel-show': S.updateConfig((c) => { c.showMelatonin = true; }); break;
     case 'mel-hide': S.updateConfig((c) => { c.showMelatonin = false; }); toast('Melatonina oculta. Puedes volver a mostrarla en Ajustes.'); break;
     case 'meal-newrec': recipeSheet(null, id); break;
@@ -1366,10 +1426,10 @@ function onClick(e) {
     case 'gym-opt': ui.gymOpt = !(ui.gymOpt == null ? G.dayPlan(genv(), k).type === 'opt' : ui.gymOpt); render(); break;
     case 'gym-done': S.updateDay(k, (d) => { const g = gxFreeze(d, k); g.done = !g.done; }); break;
     case 'gym-ex': gymOpenEx(id); break;
-    case 'gset-add': gymRows((rows) => { const l = rows[rows.length - 1]; const nr = { w: l ? l.w : null, unit: l ? l.unit : 'kg', reps: null, warm: false, straps: l ? !!l.straps : false }; if (l && l.w2 != null) nr.w2 = l.w2; rows.push(nr); }); break;
+    case 'gset-add': gymRows((rows, exx) => { const l = rows[rows.length - 1]; const lw = rows.filter((x) => !x.warm), lp = lw[lw.length - 1], nr = { w: l ? l.w : null, unit: l ? l.unit : 'kg', reps: null, warm: false, straps: lp ? !!lp.straps : !!(exx && exx.straps) }; if (l && l.w2 != null) nr.w2 = l.w2; rows.push(nr); }); break;
     case 'gset-del': gymRows((rows) => { rows.splice(Number(el.dataset.i), 1); }); break;
     case 'gset-unit': gymRows((rows) => { const to = ((rows[0] && rows[0].unit) || 'kg') === 'kg' ? 'lb' : 'kg'; for (const r of rows) { r.w = G.convertW(r.w, r.unit || 'kg', to); if (r.w2 != null) r.w2 = G.convertW(r.w2, r.unit || 'kg', to); r.unit = to; } }); break;
-    case 'gset-straps': gymRows((rows) => { const w = rows.filter((r) => !r.warm), on = !w.every((r) => r.straps); for (const r of w) r.straps = on; }); break;
+    case 'gset-strap': gymRows((rows) => { const i = Number(el.dataset.i), r = rows[i]; if (!r || r.warm) return; r.straps = !r.straps; for (let j = i + 1; j < rows.length; j++) { const n = rows[j]; if (!n.warm && (n.reps == null || n.reps === '') && (n.reps2 == null || n.reps2 === '')) n.straps = r.straps; } }); break;
     case 'gym-switch': setSheet(gymSwitchHtml(ui.gymSheet)); break;
     case 'gym-sub-add': setSheet(gymSubFormHtml(ui.gymSheet)); break;
     case 'gym-ex-back': setSheet(gymExHtml(ui.gymSheet)); break;
@@ -1494,6 +1554,12 @@ function onSubmit(e) {
   const f = e.target; e.preventDefault();
   if (f.id === 'voiceForm') { const txt = String(f.v.value || '').trim(); if (!txt) return; f.v.value = ''; f.v.blur(); voiceRun(txt); return; }
   if (f.id === 'stepsForm') { const n = Math.round(Number(f.n.value)); if (isFinite(n) && n >= 0) { setSteps(ui.date, n); closeSheet(); toast(`Pasos actualizados: ${dots(n)}`); } return; }
+  if (f.id === 'sleepForm') {
+    const k = f.dataset.k, vals = {};
+    for (const n of ['lay', 'bed', 'wake']) if (f.elements[n]) vals[n] = f.elements[n].value;
+    S.updateDay(k, (d) => { d.sleep = d.sleep || {}; for (const n of Object.keys(vals)) { if (vals[n]) d.sleep[n] = vals[n]; else delete d.sleep[n]; } if (!Object.keys(d.sleep).length) d.sleep = null; });
+    closeSheet(); return;
+  }
   if (f.id === 'syncForm') { saveSyncForm(); toast(sync.isConfigured() ? 'Guardado.' : 'Guardado (modo solo local).'); if (sync.isConfigured()) sync.syncNow(); render(); return; }
   if (f.id === 'schedForm') { schedSave(); return; }
   if (f.id === 'subForm') {

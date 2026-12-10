@@ -2,6 +2,7 @@
 import { defaultConfig } from './defaults.js';
 import * as F from './food.js';
 import * as SP from './supps.js';
+import { migrateSleep } from './sleep.js';
 
 const KEY = 'rutina:v1';
 const QKEY = 'rutina:queue';
@@ -98,6 +99,8 @@ function normalize(s) {
   if (!Array.isArray(out.config.tasks)) out.config.tasks = def.tasks;
   const us = (out.config.shopping && typeof out.config.shopping === 'object') ? out.config.shopping : {};
   out.config.shopping = { budget: Number(us.budget) || 0, items: Array.isArray(us.items) ? us.items : def.shopping.items };
+  // lote 5: sueño por noches (lay = me acosté). Si había bed y no lay, lay = bed.
+  for (const k of Object.keys(out.days)) { const d = out.days[k]; if (d && d.sleep) migrateSleep(d.sleep); }
   return out;
 }
 
