@@ -61,10 +61,12 @@ export async function syncNow() {
       store.ackPushed(rows);
       if (r.newer && r.newer.length) store.applyRows(r.newer); // el servidor tenía algo más reciente
     }
-    const since = Math.max(0, (cfg.lastPull || 0) - 10 * 60 * 1000); // margen por relojes distintos
+    // Una vez por versión de datos se trae todo (por si una versión vieja ignoró filas nuevas, como steps:).
+    const FULL_V = 1;
+    const since = cfg.fullV === FULL_V ? Math.max(0, (cfg.lastPull || 0) - 10 * 60 * 1000) : 0; // margen por relojes distintos
     const p = await call('pull', { since });
     store.applyRows(p.rows || []);
-    cfg.lastPull = Number(p.serverTime) || Date.now();
+    cfg.lastPull = Number(p.serverTime) || Date.now(); cfg.fullV = FULL_V;
     cfg.lastOk = Date.now(); cfg.lastError = ''; status = 'ok'; saveSync();
     return { ok: true };
   } catch (e) {

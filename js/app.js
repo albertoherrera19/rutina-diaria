@@ -1662,6 +1662,7 @@ function init() {
   window.addEventListener('focus', () => { rollDay(); sync.syncNow(); });
   window.addEventListener('online', () => sync.syncNow());
   setInterval(() => { rollDay(); if (ui.tab === 'hoy' && !sheetEl && !isEditing()) render(); }, 60000);
+  setInterval(() => { if (!document.hidden) sync.syncNow(); }, 5 * 60000); // trae pasos y cambios de otros dispositivos
   render();
   if (window.__splashHide) window.__splashHide();
   sync.syncNow();

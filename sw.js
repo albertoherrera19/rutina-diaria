@@ -1,5 +1,5 @@
 ﻿// Service worker: deja la app disponible sin internet. Rutas relativas (sirve en subrutas).
-const CACHE = 'rutina-v19';
+const CACHE = 'rutina-v20';
 const SHELL = [
   './',
   'index.html',
